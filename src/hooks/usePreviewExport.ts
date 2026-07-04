@@ -3,11 +3,12 @@ import type {
   ExcelRow,
   ExportResponse,
   MappingNode,
+  RowRole,
   SlotConfig,
   SourceColumn,
   TargetColumn,
 } from "@/types";
-import { getLeafColumns } from "@/utils/excel";
+import { getFirstEffectiveDataRowIndex, getLeafColumns } from "@/utils/excel";
 import { safeCallParse } from "@/utils/bridge";
 import { openFolder } from "@/utils/goBridge";
 import { showToast } from "@/utils/toast";
@@ -19,6 +20,7 @@ interface UsePreviewExportOptions {
   slotConfigs: Record<string, SlotConfig>;
   rows: ExcelRow[];
   sourceColumns: SourceColumn[];
+  sourceRowRoles: RowRole[];
   targetColumns: TargetColumn[];
   filePath: string | null;
   templatePath: string | null;
@@ -27,9 +29,11 @@ interface UsePreviewExportOptions {
   templateHeaderRowStart: number;
   templateHeaderRowEnd: number;
   currentSheetIndex: number;
+  currentTemplateSheetIndex: number;
   templateRows: ExcelRow[];
   dataRowStart: number;
   isHeaderConfirmed: boolean;
+  isTemplateHeaderConfirmed: boolean;
   setLoading: (loading: boolean) => void;
 }
 
@@ -38,6 +42,7 @@ export const usePreviewExport = ({
   slotConfigs,
   rows,
   sourceColumns,
+  sourceRowRoles,
   targetColumns,
   filePath,
   templatePath,
@@ -46,9 +51,11 @@ export const usePreviewExport = ({
   templateHeaderRowStart,
   templateHeaderRowEnd,
   currentSheetIndex,
+  currentTemplateSheetIndex,
   templateRows,
   dataRowStart,
   isHeaderConfirmed,
+  isTemplateHeaderConfirmed,
   setLoading,
 }: UsePreviewExportOptions) => {
   const [previewData, setPreviewData] = useState<Record<string, string[]>>({});
@@ -59,14 +66,30 @@ export const usePreviewExport = ({
   const previewTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const fetchPreviewData = useCallback(() => {
-    if (rows.length === 0) return;
-
-    let sampleStart = dataRowStart;
-    if (sampleStart >= rows.length) {
-      sampleStart = Math.max(0, rows.length - 5);
+    if (rows.length === 0) {
+      setPreviewData({});
+      return;
     }
+
+    const sampleStart = getFirstEffectiveDataRowIndex(
+      rows,
+      dataRowStart,
+      { start: headerRowStart, end: headerRowEnd },
+    );
+    const sampleRows = rows
+      .slice(sampleStart)
+      .filter((row, offset) => {
+        const role = sourceRowRoles[sampleStart + offset];
+        return role !== "repeat-header" && role !== "note" && role !== "separator" && row.DataList.some((cell) => cell?.trim());
+      })
+      .slice(0, 5);
+    if (sampleRows.length === 0) {
+      setPreviewData({});
+      return;
+    }
+
     const response = previewTransform({
-      SourceSamples: rows.slice(sampleStart, sampleStart + 5),
+      SourceSamples: sampleRows,
       Mappings: mappings,
       SlotConfigs: slotConfigs,
     });
@@ -83,7 +106,7 @@ export const usePreviewExport = ({
     });
 
     setPreviewData(adjustedResults);
-  }, [mappings, rows, slotConfigs, dataRowStart]);
+  }, [dataRowStart, headerRowEnd, headerRowStart, mappings, rows, slotConfigs, sourceRowRoles]);
 
   useEffect(() => {
     if (previewTimer.current) {
@@ -98,7 +121,7 @@ export const usePreviewExport = ({
 
     previewTimer.current = setTimeout(() => {
       fetchPreviewData();
-    }, 600);
+    }, 250);
 
     return () => {
       if (previewTimer.current) {
@@ -119,6 +142,7 @@ export const usePreviewExport = ({
         DataRowStart: dataRowStart,
         TemplateHeaderRows: { Start: templateHeaderRowStart, End: templateHeaderRowEnd },
         CurrentSheetIndex: currentSheetIndex,
+        TemplateSheetIndex: currentTemplateSheetIndex,
         TransformRules: leafColumns.map((column) => ({
           targetColId: column.id,
           targetName: column.label,
@@ -138,6 +162,8 @@ export const usePreviewExport = ({
             }
           },
         });
+      } else if (response.Message === "已取消导出") {
+        return;
       } else {
         showToast("error", response.Message || "导出失败");
       }
@@ -149,6 +175,7 @@ export const usePreviewExport = ({
     }
   }, [
     currentSheetIndex,
+    currentTemplateSheetIndex,
     filePath,
     headerRowEnd,
     headerRowStart,
@@ -181,7 +208,11 @@ export const usePreviewExport = ({
     }
 
     if (templateRows.length === 0) {
-      showToast("error", "请先上传目标模板");
+      showToast("error", "当前模板工作表没有可用数据，请先切换工作表");
+      return;
+    }
+    if (!isTemplateHeaderConfirmed) {
+      showToast("error", "请先确认模板工作表和模板表头");
       return;
     }
 
@@ -191,7 +222,16 @@ export const usePreviewExport = ({
       return;
     }
 
-    const validation = validateMappings(mappings, sourceColumns, rows, slotConfigs, targetColumns);
+    const validation = validateMappings(
+      mappings,
+      sourceColumns,
+      rows,
+      slotConfigs,
+      targetColumns,
+      dataRowStart,
+      { start: headerRowStart, end: headerRowEnd },
+      sourceRowRoles,
+    );
     if (!validation.valid || validation.warnings.length > 0) {
       setValidationErrors(validation.errors);
       setValidationWarnings(validation.warnings);
@@ -202,12 +242,17 @@ export const usePreviewExport = ({
     await performExport();
   }, [
     filePath,
+    dataRowStart,
+    headerRowEnd,
+    headerRowStart,
     isHeaderConfirmed,
+    isTemplateHeaderConfirmed,
     mappings,
     performExport,
     rows,
     slotConfigs,
     sourceColumns,
+    sourceRowRoles,
     targetColumns,
     templatePath,
     templateRows.length,
