@@ -66,3 +66,70 @@ describe('DATE_FORMAT 转换', () => {
     expect(result).toBe('20241345');
   });
 });
+
+describe('其他转换', () => {
+  it('REPLACE 应替换所有匹配内容', () => {
+    const step: SharedTransformStep = {
+      type: 'REPLACE',
+      params: { from: '身份证', to: '证件' },
+    };
+    expect(applyStep('身份证号/身份证', step)).toBe('证件号/证件');
+  });
+
+  it('SCORE_GRADE 应按阈值从高到低匹配', () => {
+    const step: SharedTransformStep = {
+      type: 'SCORE_GRADE',
+      params: {
+        rules: [
+          { min: 90, grade: 'A' },
+          { min: 80, grade: 'B' },
+          { min: 60, grade: 'C' },
+        ],
+      },
+    };
+    expect(applyStep('85', step)).toBe('B');
+  });
+
+  it('ID_MASK 应保留首尾并替换中间内容', () => {
+    const step: SharedTransformStep = {
+      type: 'ID_MASK',
+      params: { keepStart: 4, keepEnd: 2 },
+    };
+    expect(applyStep('450881201206237414', step)).toBe('4508************14');
+  });
+});
+
+describe('其他转换类型回归', () => {
+  it('REPLACE 应替换所有命中内容', () => {
+    const step: SharedTransformStep = {
+      type: 'REPLACE',
+      params: { from: '-', to: '/' },
+    };
+
+    expect(applyStep('2024-03-05', step)).toBe('2024/03/05');
+  });
+
+  it('SCORE_GRADE 应按最高命中阈值返回等级', () => {
+    const step: SharedTransformStep = {
+      type: 'SCORE_GRADE',
+      params: {
+        rules: [
+          { min: 60, grade: 'C' },
+          { min: 90, grade: 'A' },
+          { min: 80, grade: 'B' },
+        ],
+      },
+    };
+
+    expect(applyStep('85', step)).toBe('B');
+  });
+
+  it('ID_MASK 应保留首尾并遮罩中间内容', () => {
+    const step: SharedTransformStep = {
+      type: 'ID_MASK',
+      params: { keepStart: 6, keepEnd: 4 },
+    };
+
+    expect(applyStep('440102199001011234', step)).toBe('440102********1234');
+  });
+});

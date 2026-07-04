@@ -4,7 +4,15 @@ import { useDroppable } from "@dnd-kit/core";
 import { Settings, Trash2, GripVertical, Wand2, Scissors, Type, Eye, ChevronDown, Check } from "lucide-react";
 import * as Popover from "@radix-ui/react-popover";
 import type { MappingNode, TransformStep, TransformType } from "@/types";
-import type { TextTransformStep, CropTransformStep } from "shared/transform";
+import type {
+  CropTransformStep,
+  DateFormatTransformStep,
+  IdMaskTransformStep,
+  ReplaceTransformStep,
+  ScoreGradeTransformStep,
+  SharedTransformRule,
+  TextTransformStep,
+} from "shared/transform";
 import { CROP_SHORTCUTS, TEACHER_PRESETS } from "@/constants";
 import { applyTransformPipeline } from "@/utils/transformPreview";
 
@@ -25,11 +33,37 @@ const createDefaultStep = (type: TransformType): TransformStep => {
     case "DATE_FORMAT":
       return { type, params: { toFormat: "YYYY-MM-DD" } };
     case "SCORE_GRADE":
-      return { type, params: { rules: [] } };
+      return {
+        type,
+        params: {
+          rules: [
+            { min: 90, grade: "A" },
+            { min: 80, grade: "B" },
+            { min: 60, grade: "C" },
+            { min: 0, grade: "D" },
+          ],
+        },
+      };
     case "ID_MASK":
       return { type, params: { keepStart: 6, keepEnd: 4 } };
   }
 };
+
+const DATE_FORMAT_OPTIONS = [
+  { label: "2024-03-05", value: "YYYY-MM-DD" },
+  { label: "2024/03/05", value: "YYYY/MM/DD" },
+  { label: "2024年03月05日", value: "YYYY年MM月DD日" },
+  { label: "20240305", value: "YYYYMMDD" },
+  { label: "03/05", value: "MM/DD" },
+  { label: "14:30:45", value: "HH:mm:ss" },
+] as const;
+
+const ADVANCED_TRANSFORMS: { type: TransformType; label: string; hint: string }[] = [
+  { type: "REPLACE", label: "替换", hint: "文本替换" },
+  { type: "DATE_FORMAT", label: "日期", hint: "格式转换" },
+  { type: "SCORE_GRADE", label: "分级", hint: "成绩映射" },
+  { type: "ID_MASK", label: "脱敏", hint: "证件遮罩" },
+];
 
 interface SortableItemProps {
   node: MappingNode;
@@ -53,7 +87,7 @@ export const SortableItem = ({ node, sampleValue = "样例数据", onRemove, onU
   });
 
   const { setNodeRef: setDroppableRef, isOver } = useDroppable({
-    id: canNest ? `mapping-${node.id}` : "",
+    id: `mapping-${node.id}`,
     disabled: !canNest,
   });
 
@@ -75,10 +109,20 @@ export const SortableItem = ({ node, sampleValue = "样例数据", onRemove, onU
   const prefixStep = steps.find((step): step is TextTransformStep => step.type === "PREFIX");
   const suffixStep = steps.find((step): step is TextTransformStep => step.type === "SUFFIX");
   const cropStep = steps.find((step): step is CropTransformStep => step.type === "CROP");
+  const replaceStep = steps.find((step): step is ReplaceTransformStep => step.type === "REPLACE");
+  const dateFormatStep = steps.find((step): step is DateFormatTransformStep => step.type === "DATE_FORMAT");
+  const scoreGradeStep = steps.find((step): step is ScoreGradeTransformStep => step.type === "SCORE_GRADE");
+  const idMaskStep = steps.find((step): step is IdMaskTransformStep => step.type === "ID_MASK");
   const prefix = prefixStep?.params.text || "";
   const suffix = suffixStep?.params.text || "";
   const cropStart = cropStep?.params.start ?? null;
   const cropLength = cropStep?.params.length ?? null;
+  const replaceFrom = replaceStep?.params.from || "";
+  const replaceTo = replaceStep?.params.to || "";
+  const dateFormat = dateFormatStep?.params.toFormat || "YYYY-MM-DD";
+  const scoreRules = scoreGradeStep?.params.rules || [];
+  const keepStart = idMaskStep?.params.keepStart ?? 6;
+  const keepEnd = idMaskStep?.params.keepEnd ?? 4;
   const isTrim = steps.some(s => s.type === 'TRIM');
   const isUpper = steps.some(s => s.type === 'UPPER');
   const isLower = steps.some(s => s.type === 'LOWER');
@@ -96,6 +140,18 @@ export const SortableItem = ({ node, sampleValue = "样例数据", onRemove, onU
   // -------------------------
   const updateConfig = (updates: { steps?: TransformStep[], forceText?: boolean }) => {
     onUpdate(node.id, updates.steps ?? steps, updates.forceText ?? forceText);
+  };
+
+  const upsertStep = (nextStep: TransformStep) => {
+    const existingIdx = steps.findIndex(step => step.type === nextStep.type);
+    if (existingIdx === -1) {
+      updateConfig({ steps: [...steps, nextStep] });
+      return;
+    }
+
+    const nextSteps = [...steps];
+    nextSteps[existingIdx] = nextStep;
+    updateConfig({ steps: nextSteps });
   };
 
   const setPrefix = (val: string) => {
@@ -124,6 +180,69 @@ export const SortableItem = ({ node, sampleValue = "样例数据", onRemove, onU
     } else {
       updateConfig({ steps: [...steps, createDefaultStep(type)] });
     }
+  };
+
+  const setReplaceParams = (field: "from" | "to", value: string) => {
+    const nextStep: ReplaceTransformStep = {
+      type: "REPLACE",
+      params: {
+        from: replaceStep?.params.from || "",
+        to: replaceStep?.params.to || "",
+        [field]: value,
+      },
+    };
+    upsertStep(nextStep);
+  };
+
+  const setDateFormat = (value: string) => {
+    upsertStep({
+      type: "DATE_FORMAT",
+      params: { toFormat: value || "YYYY-MM-DD" },
+    });
+  };
+
+  const setScoreRules = (rules: SharedTransformRule[]) => {
+    upsertStep({
+      type: "SCORE_GRADE",
+      params: { rules },
+    });
+  };
+
+  const updateScoreRule = (ruleIndex: number, field: keyof SharedTransformRule, value: string) => {
+    const nextRules = scoreRules.map((rule, index) => {
+      if (index !== ruleIndex) {
+        return rule;
+      }
+
+      if (field === "min") {
+        const parsed = Number(value);
+        return { ...rule, min: Number.isNaN(parsed) ? 0 : parsed };
+      }
+
+      return { ...rule, grade: value };
+    });
+
+    setScoreRules(nextRules);
+  };
+
+  const addScoreRule = () => {
+    setScoreRules([...scoreRules, { min: 0, grade: "" }]);
+  };
+
+  const removeScoreRule = (ruleIndex: number) => {
+    setScoreRules(scoreRules.filter((_, index) => index !== ruleIndex));
+  };
+
+  const setIdMaskParam = (field: "keepStart" | "keepEnd", value: string) => {
+    const parsed = Number(value);
+    upsertStep({
+      type: "ID_MASK",
+      params: {
+        keepStart,
+        keepEnd,
+        [field]: Number.isNaN(parsed) ? 0 : Math.max(0, parsed),
+      },
+    });
   };
 
   // 常用预设快捷逻辑（智能合并模式：同类型替换，不同类型追加）
@@ -296,6 +415,186 @@ export const SortableItem = ({ node, sampleValue = "样例数据", onRemove, onU
                         </button>
                       ))}
                     </div>
+                  </div>
+
+                  <div className="space-y-2">
+                    <label className="text-[10px] text-gray-400 uppercase font-black tracking-widest flex items-center gap-1.5">
+                      <Wand2 size={10} /> 转换模块 (Factory)
+                    </label>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {ADVANCED_TRANSFORMS.map((item) => {
+                        const active = steps.some(step => step.type === item.type);
+                        return (
+                          <button
+                            key={item.type}
+                            onClick={() => toggleStep(item.type)}
+                            className={`rounded-xl border px-2 py-2 text-left transition-all ${
+                              active
+                                ? "border-emerald-200 bg-emerald-50 text-emerald-700 shadow-sm"
+                                : "border-gray-100 bg-gray-50 text-gray-500 hover:border-gray-200 hover:bg-gray-100"
+                            }`}
+                          >
+                            <div className="text-[10px] font-black tracking-wide">{active ? `✓ ${item.label}` : item.label}</div>
+                            <div className="text-[9px] opacity-80">{item.hint}</div>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {replaceStep && (
+                      <div className="space-y-2 rounded-2xl border border-sky-100 bg-sky-50/70 p-3">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[10px] font-black uppercase tracking-widest text-sky-700">文本替换</span>
+                          <span className="text-[9px] text-sky-500">全量替换匹配内容</span>
+                        </div>
+                        <div className="grid grid-cols-2 gap-2">
+                          <div className="space-y-1">
+                            <span className="text-[9px] text-sky-600 pl-1">查找内容</span>
+                            <input
+                              aria-label="替换查找内容"
+                              type="text"
+                              placeholder="例如： "
+                              className="w-full h-8 px-2 text-[11px] border border-sky-100 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 font-mono"
+                              value={replaceFrom}
+                              onChange={(e) => setReplaceParams("from", e.target.value)}
+                            />
+                          </div>
+                          <div className="space-y-1">
+                            <span className="text-[9px] text-sky-600 pl-1">替换为</span>
+                            <input
+                              aria-label="替换目标内容"
+                              type="text"
+                              placeholder="留空表示删除"
+                              className="w-full h-8 px-2 text-[11px] border border-sky-100 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 font-mono"
+                              value={replaceTo}
+                              onChange={(e) => setReplaceParams("to", e.target.value)}
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    {dateFormatStep && (
+                      <div className="space-y-2 rounded-2xl border border-violet-100 bg-violet-50/70 p-3">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[10px] font-black uppercase tracking-widest text-violet-700">日期格式</span>
+                          <span className="text-[9px] text-violet-500">支持日期、时间与 Excel 序列号</span>
+                        </div>
+                        <div className="grid grid-cols-2 gap-1.5">
+                          {DATE_FORMAT_OPTIONS.map((option) => (
+                            <button
+                              key={option.value}
+                              onClick={() => setDateFormat(option.value)}
+                              className={`rounded-lg border px-2 py-1.5 text-[9px] font-bold transition-all ${
+                                dateFormat === option.value
+                                  ? "border-violet-200 bg-white text-violet-700 shadow-sm"
+                                  : "border-violet-100 bg-violet-50 text-violet-500 hover:bg-white"
+                              }`}
+                            >
+                              {option.label}
+                            </button>
+                          ))}
+                        </div>
+                        <div className="space-y-1">
+                          <span className="text-[9px] text-violet-600 pl-1">自定义格式</span>
+                          <input
+                            aria-label="日期输出格式"
+                            type="text"
+                            className="w-full h-8 px-2 text-[11px] border border-violet-100 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 font-mono"
+                            value={dateFormat}
+                            onChange={(e) => setDateFormat(e.target.value)}
+                            placeholder="YYYY-MM-DD"
+                          />
+                        </div>
+                      </div>
+                    )}
+
+                    {scoreGradeStep && (
+                      <div className="space-y-2 rounded-2xl border border-amber-100 bg-amber-50/80 p-3">
+                        <div className="flex items-center justify-between">
+                          <div>
+                            <div className="text-[10px] font-black uppercase tracking-widest text-amber-700">成绩分级</div>
+                            <div className="text-[9px] text-amber-500">按阈值从高到低匹配，首个命中规则生效</div>
+                          </div>
+                          <button
+                            onClick={addScoreRule}
+                            className="rounded-lg border border-amber-200 bg-white px-2 py-1 text-[9px] font-bold text-amber-700 hover:bg-amber-100 transition-colors"
+                          >
+                            + 添加规则
+                          </button>
+                        </div>
+                        <div className="space-y-1.5">
+                          {scoreRules.map((rule, index) => (
+                            <div key={`${rule.min}-${index}`} className="grid grid-cols-[1fr_1fr_auto] gap-2">
+                              <input
+                                aria-label={`分级阈值-${index + 1}`}
+                                type="number"
+                                className="h-8 px-2 text-[11px] border border-amber-100 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 font-mono"
+                                value={rule.min}
+                                onChange={(e) => updateScoreRule(index, "min", e.target.value)}
+                                placeholder="最低分"
+                              />
+                              <input
+                                aria-label={`分级结果-${index + 1}`}
+                                type="text"
+                                className="h-8 px-2 text-[11px] border border-amber-100 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 font-mono"
+                                value={rule.grade}
+                                onChange={(e) => updateScoreRule(index, "grade", e.target.value)}
+                                placeholder="等级"
+                              />
+                              <button
+                                onClick={() => removeScoreRule(index)}
+                                className="h-8 rounded-lg border border-amber-100 px-2 text-[10px] font-bold text-amber-600 hover:bg-white transition-colors"
+                                title="删除规则"
+                              >
+                                删除
+                              </button>
+                            </div>
+                          ))}
+                          {scoreRules.length === 0 && (
+                            <div className="rounded-lg border border-dashed border-amber-200 bg-white/60 px-3 py-2 text-[10px] text-amber-500">
+                              暂无规则，请先添加至少一条分级阈值。
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    )}
+
+                    {idMaskStep && (
+                      <div className="space-y-2 rounded-2xl border border-rose-100 bg-rose-50/70 p-3">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[10px] font-black uppercase tracking-widest text-rose-700">身份证脱敏</span>
+                          <span className="text-[9px] text-rose-500">中间字段将自动替换为 *</span>
+                        </div>
+                        <div className="grid grid-cols-2 gap-2">
+                          <div className="space-y-1">
+                            <span className="text-[9px] text-rose-600 pl-1">保留前段</span>
+                            <input
+                              aria-label="身份证前段保留位数"
+                              type="number"
+                              className="w-full h-8 px-2 text-[11px] border border-rose-100 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 font-mono"
+                              value={keepStart}
+                              min={0}
+                              onChange={(e) => setIdMaskParam("keepStart", e.target.value)}
+                            />
+                          </div>
+                          <div className="space-y-1">
+                            <span className="text-[9px] text-rose-600 pl-1">保留后段</span>
+                            <input
+                              aria-label="身份证后段保留位数"
+                              type="number"
+                              className="w-full h-8 px-2 text-[11px] border border-rose-100 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 font-mono"
+                              value={keepEnd}
+                              min={0}
+                              onChange={(e) => setIdMaskParam("keepEnd", e.target.value)}
+                            />
+                          </div>
+                        </div>
+                        <div className="rounded-lg border border-rose-100 bg-white/80 px-3 py-2 text-[10px] text-rose-500">
+                          当前规则：保留前 {keepStart} 位，保留后 {keepEnd} 位。
+                        </div>
+                      </div>
+                    )}
                   </div>
 
                   {/* Presets: Collapsible */}
