@@ -31,6 +31,7 @@ interface ExportPayload {
   DataRowStart: number;
   TemplateHeaderRows: { Start: number; End: number };
   CurrentSheetIndex: number;
+  TemplateSheetIndex: number;
   TransformRules: TransformRule[];
 }
 
@@ -244,9 +245,10 @@ export async function exportToTemplate(
       return { Status: 0, Message: '模板文件格式不支持，请使用 .xls、.xlsx 或 .csv 文件' };
     }
 
-    const templateWs = templateWb.worksheets[0];
+    const templateSheetIndex = payload.TemplateSheetIndex ?? 0;
+    const templateWs = templateWb.worksheets[templateSheetIndex];
     if (!templateWs) {
-      return { Status: 0, Message: '模板文件没有工作表' };
+      return { Status: 0, Message: `模板工作表 ${templateSheetIndex + 1} 不存在` };
     }
 
     // ══════════════════════════════════════
@@ -337,7 +339,11 @@ export async function exportToTemplate(
     if (outputExt === '.csv') {
       const outBuffer = await templateWb.xlsx.writeBuffer();
       const outWb = XLSX.read(outBuffer, { type: 'array' });
-      const outWs = outWb.Sheets[outWb.SheetNames[0]];
+      const csvSheetName = outWb.SheetNames[templateSheetIndex];
+      if (!csvSheetName) {
+        return { Status: 0, Message: `模板工作表 ${templateSheetIndex + 1} 不存在` };
+      }
+      const outWs = outWb.Sheets[csvSheetName];
       const csvContent = XLSX.utils.sheet_to_csv(outWs, { FS: ',', blankrows: false });
       fs.writeFileSync(outputPath, '\uFEFF' + csvContent, 'utf-8');
     } else {
