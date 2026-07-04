@@ -1,5 +1,6 @@
 import { useState, useCallback, useMemo } from "react";
 import type { DragEndEvent, DragStartEvent } from "@dnd-kit/core";
+import { arrayMove } from "@dnd-kit/sortable";
 import type { MappingNode, SlotConfig, TransformStep } from "@/types";
 import { generateId, getLeafColumns } from "@/utils/excel";
 import { showToast } from "@/utils/toast";
@@ -26,6 +27,7 @@ export const useExcelMapping = () => {
     slotConfigs,
     rows: workbookState.rows,
     sourceColumns: workbookState.sourceColumns,
+    sourceRowRoles: workbookState.sourceRowRoles,
     targetColumns: workbookState.targetColumns,
     filePath: workbookState.filePath,
     templatePath: workbookState.templatePath,
@@ -34,9 +36,11 @@ export const useExcelMapping = () => {
     templateHeaderRowStart: workbookState.templateHeaderRowStart,
     templateHeaderRowEnd: workbookState.templateHeaderRowEnd,
     currentSheetIndex: workbookState.currentSheetIndex,
+    currentTemplateSheetIndex: workbookState.currentTemplateSheetIndex,
     templateRows: workbookState.templateRows,
     dataRowStart: workbookState.dataRowStart,
     isHeaderConfirmed: workbookState.isHeaderConfirmed,
+    isTemplateHeaderConfirmed: workbookState.isTemplateHeaderConfirmed,
     setLoading: workbookState.setLoading,
   });
 
@@ -51,12 +55,59 @@ export const useExcelMapping = () => {
     return false;
   };
 
-  const findSourceTargetId = (nodeId: string): string | null => {
-    for (const [targetId, nodes] of Object.entries(mappings)) {
+  const findSourceTargetIdInMappings = (
+    mappingState: Record<string, MappingNode[]>,
+    nodeId: string,
+  ): string | null => {
+    for (const [targetId, nodes] of Object.entries(mappingState)) {
       if (nodes.some((node) => node.id === nodeId)) {
         return targetId;
       }
     }
+    return null;
+  };
+
+  const findSourceTargetId = (nodeId: string): string | null => {
+    return findSourceTargetIdInMappings(mappings, nodeId);
+  };
+
+  const resolveTargetIdFromOverId = (
+    overId: string,
+    mappingState: Record<string, MappingNode[]>,
+  ): string | null => {
+    if (overId.startsWith("slot-")) {
+      return overId.replace("slot-", "");
+    }
+
+    const directTargetId = findSourceTargetIdInMappings(mappingState, overId);
+    if (directTargetId) {
+      return directTargetId;
+    }
+
+    if (overId.startsWith("mapping-")) {
+      return findSourceTargetIdInMappings(mappingState, overId.replace("mapping-", ""));
+    }
+
+    return null;
+  };
+
+  const resolveNodeIdFromOverId = (
+    overId: string,
+    targetId: string,
+    mappingState: Record<string, MappingNode[]>,
+  ): string | null => {
+    const targetNodes = mappingState[targetId] || [];
+    if (targetNodes.some((node) => node.id === overId)) {
+      return overId;
+    }
+
+    if (overId.startsWith("mapping-")) {
+      const nestedNodeId = overId.replace("mapping-", "");
+      if (targetNodes.some((node) => node.id === nestedNodeId)) {
+        return nestedNodeId;
+      }
+    }
+
     return null;
   };
 
@@ -87,33 +138,59 @@ export const useExcelMapping = () => {
         return;
       }
 
-      const sourceNodes = mappings[sourceTargetId] || [];
       if (!overId) {
         return;
       }
 
-      if (overId.startsWith("slot-")) {
-        const targetId = overId.replace("slot-", "");
-        if (sourceTargetId !== targetId) {
-          setMappings((prev) => ({
-            ...prev,
-            [sourceTargetId]: sourceNodes.filter((node) => node.id !== draggedNode.id),
-            [targetId]: [...(prev[targetId] || []), draggedNode],
-          }));
-        }
+      const targetId = resolveTargetIdFromOverId(overId, mappings);
+      if (!targetId) {
         return;
       }
 
-      if (overId.startsWith("mapping-")) {
-        const targetTargetId = findSourceTargetId(overId.replace("mapping-", ""));
-        if (targetTargetId && sourceTargetId !== targetTargetId) {
-          setMappings((prev) => ({
-            ...prev,
-            [sourceTargetId]: sourceNodes.filter((node) => node.id !== draggedNode.id),
-            [targetTargetId]: [...(prev[targetTargetId] || []), draggedNode],
-          }));
+      setMappings((prev) => {
+        const sourceNodes = prev[sourceTargetId] || [];
+        const sourceIndex = sourceNodes.findIndex((node) => node.id === draggedNode.id);
+        if (sourceIndex === -1) {
+          return prev;
         }
-      }
+
+        const targetNodes = prev[targetId] || [];
+        const overNodeId = resolveNodeIdFromOverId(overId, targetId, prev);
+
+        if (sourceTargetId === targetId) {
+          if (!overNodeId || overNodeId === draggedNode.id) {
+            return prev;
+          }
+
+          const targetIndex = targetNodes.findIndex((node) => node.id === overNodeId);
+          if (targetIndex === -1 || targetIndex === sourceIndex) {
+            return prev;
+          }
+
+          return {
+            ...prev,
+            [sourceTargetId]: arrayMove(sourceNodes, sourceIndex, targetIndex),
+          };
+        }
+
+        const nextSourceNodes = sourceNodes.filter((node) => node.id !== draggedNode.id);
+        const insertIndex = overNodeId
+          ? targetNodes.findIndex((node) => node.id === overNodeId)
+          : targetNodes.length;
+        const nextTargetNodes = [...targetNodes];
+
+        if (insertIndex < 0) {
+          nextTargetNodes.push(draggedNode);
+        } else {
+          nextTargetNodes.splice(insertIndex, 0, draggedNode);
+        }
+
+        return {
+          ...prev,
+          [sourceTargetId]: nextSourceNodes,
+          [targetId]: nextTargetNodes,
+        };
+      });
       return;
     }
 
@@ -129,13 +206,11 @@ export const useExcelMapping = () => {
       return;
     }
 
-    if (!overId || (!overId.startsWith("slot-") && !overId.startsWith("mapping-"))) {
+    if (!overId) {
       return;
     }
 
-    const targetId = overId.startsWith("slot-")
-      ? overId.replace("slot-", "")
-      : findSourceTargetId(overId.replace("mapping-", ""));
+    const targetId = resolveTargetIdFromOverId(overId, mappings);
 
     if (!targetId) {
       return;
@@ -288,8 +363,19 @@ export const useExcelMapping = () => {
     currentSheetIndex: workbookState.currentSheetIndex,
     last: workbookState.last,
     rows: workbookState.rows,
+    sourceRowRoles: workbookState.sourceRowRoles,
     templatePath: workbookState.templatePath,
+    templateSheets: workbookState.templateSheets,
+    currentTemplateSheetIndex: workbookState.currentTemplateSheetIndex,
     templateRows: workbookState.templateRows,
+    templateRowRoles: workbookState.templateRowRoles,
+    isTemplateHeaderConfirmed: workbookState.isTemplateHeaderConfirmed,
+    sourceRecommendationHints: workbookState.sourceRecommendationHints,
+    sourceRecommendationConfidence: workbookState.sourceRecommendationConfidence,
+    sourceRepeatHeaderRows: workbookState.sourceRepeatHeaderRows,
+    templateRecommendationHints: workbookState.templateRecommendationHints,
+    templateRecommendationConfidence: workbookState.templateRecommendationConfidence,
+    templateRepeatHeaderRows: workbookState.templateRepeatHeaderRows,
     templateHeaderRowStart: workbookState.templateHeaderRowStart,
     setTemplateHeaderRowStart: workbookState.setTemplateHeaderRowStart,
     templateHeaderRowEnd: workbookState.templateHeaderRowEnd,
@@ -303,6 +389,7 @@ export const useExcelMapping = () => {
     handleSheetChange: (value: number | null) =>
       workbookState.handleSheetChange(value, Object.values(mappings).some((nodes) => nodes.length > 0)),
     handleUploadTemplate: workbookState.handleUploadTemplate,
+    handleTemplateSheetChange: workbookState.handleTemplateSheetChange,
     handleDownload: previewExport.handleDownload,
     handleLoadFile: workbookState.handleLoadFile,
     confirmHeader: workbookState.confirmHeader,
