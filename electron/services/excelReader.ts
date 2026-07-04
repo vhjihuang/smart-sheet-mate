@@ -39,6 +39,7 @@ interface TemplateLoadResult {
     Code: string;
     FilePath: string;
     Sheets: {
+      SheetName: string;
       Count_Columns: number;
       Count_Lines: number;
       Rows: TemplateRow[];
@@ -269,51 +270,55 @@ export async function loadTemplateFile(win: BrowserWindow): Promise<TemplateLoad
       return { LoadStatus: 0, FilePath: filePath, Message: '模板文件为空' };
     }
 
-    // 读取第一个 Sheet
-    const sheetName = wb.SheetNames[0];
-    const ws = wb.Sheets[sheetName];
+    const templateSheets = wb.SheetNames.map((sheetName) => {
+      const ws = wb.Sheets[sheetName];
+      if (!ws) {
+        return {
+          SheetName: sheetName,
+          Count_Columns: 0,
+          Count_Lines: 0,
+          Rows: [],
+        };
+      }
 
-    if (!ws) {
-      return { LoadStatus: 0, FilePath: filePath, Message: '模板工作表为空' };
-    }
+      processMergedCells(ws);
 
-    // 处理合并单元格
-    processMergedCells(ws);
+      const rawRows = XLSX.utils.sheet_to_json<string[]>(ws, {
+        header: 1,
+        raw: false,
+        defval: '',
+      });
 
-    const rawRows = XLSX.utils.sheet_to_json<string[]>(ws, {
-      header: 1,
-      raw: false,
-      defval: '',
+      const colCount = rawRows.reduce((max, row) => Math.max(max, row.length), 0);
+      const templateRows: TemplateRow[] = rawRows.map((row, rowIndex) => ({
+        I: rowIndex,
+        R: row.map((cell, colIndex) => ({
+          D: cell == null ? '' : String(cell),
+          I: colIndex,
+        })),
+      }));
+
+      return {
+        SheetName: sheetName,
+        Count_Columns: colCount,
+        Count_Lines: rawRows.length,
+        Rows: templateRows,
+      };
     });
 
-    if (rawRows.length === 0) {
-      return { LoadStatus: 0, FilePath: filePath, Message: '模板没有数据' };
+    const hasAnySheetData = templateSheets.some((sheet) => sheet.Rows.length > 0);
+    if (!hasAnySheetData) {
+      return { LoadStatus: 0, FilePath: filePath, Message: '模板没有可用数据' };
     }
-
-    // 计算列数
-    const colCount = Math.max(...rawRows.map(r => r.length));
-
-    // 转换为 TemplateResponse 兼容格式
-    const templateRows: TemplateRow[] = rawRows.map((row, rowIndex) => ({
-      I: rowIndex,
-      R: row.map((cell, colIndex) => ({
-        D: cell == null ? '' : String(cell),
-        I: colIndex,
-      })),
-    }));
 
     return {
       LoadStatus: 1,
       FilePath: filePath,
       Message: '模板加载成功',
       Template: {
-        Code: sheetName,
+        Code: wb.SheetNames[0],
         FilePath: filePath,
-        Sheets: [{
-          Count_Columns: colCount,
-          Count_Lines: rawRows.length,
-          Rows: templateRows,
-        }],
+        Sheets: templateSheets,
       },
     };
   } catch (err: unknown) {
