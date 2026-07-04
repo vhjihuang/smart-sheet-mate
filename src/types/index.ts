@@ -16,6 +16,15 @@ export interface SourceColumn {
   label: string;
 }
 
+export type RowRole =
+  | 'empty'
+  | 'separator'
+  | 'title'
+  | 'note'
+  | 'header'
+  | 'data'
+  | 'repeat-header';
+
 // 转换步骤定义
 export type TransformType = SharedTransformType;
 export type ScoreGradeRule = SharedTransformRule;
@@ -50,6 +59,10 @@ export interface ExcelRow {
   Index: number;
 }
 
+export interface SheetOption {
+  SheetName: string;
+}
+
 // 预览数据结果
 export interface PreviewData {
   columnId: string;
@@ -68,6 +81,7 @@ export interface TemplateRow {
 }
 
 export interface TemplateSheet {
+  SheetName: string;
   Count_Columns: number;
   Count_Lines: number;
   Rows: TemplateRow[];
