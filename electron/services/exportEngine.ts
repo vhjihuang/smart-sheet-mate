@@ -120,11 +120,18 @@ function shouldWriteAsNumber(value: string): boolean {
   // 保守策略：
   // 1. 只接受普通整数/小数，拒绝科学计数法
   // 2. 保留前导零字符串，如学号/邮编/身份证片段
+  // 3. 8 位及以上纯数字按标识符处理（考生号/学号/身份证号），
+  //    避免微信/WPS 手机端预览时转科学计数法
   const plainNumberPattern = /^-?(0|[1-9]\d*)(\.\d+)?$/;
   if (!plainNumberPattern.test(trimmed)) return false;
 
   if (/^-?0\d+/.test(trimmed)) return false;
   if (/^-?0\d+\./.test(trimmed)) return false;
+
+  // 8 位及以上整数视为标识符，走字符串路径
+  // 覆盖：高考考生号(14位)、中考准考证号(9-12位)、学号(8-12位)、身份证号(18位)
+  // 不影响：金额/分数/年龄/序号（典型值 ≤7 位整数）
+  if (/^\d{8,}$/.test(trimmed)) return false;
 
   return Number.isFinite(Number(trimmed));
 }
