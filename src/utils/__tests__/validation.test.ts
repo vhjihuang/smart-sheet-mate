@@ -49,4 +49,26 @@ describe('validateMappings', () => {
     const result = validateMappings(mappings, sourceColumns, rows, slotConfigs);
     expect(result.valid).toBe(true);
   });
+
+  it('长数字预警应从数据起始行取样，而不是使用表头行', () => {
+    const mappings: Record<string, MappingNode[]> = {
+      'col-0': [{ id: 'm1', sourceId: 'src-0', sourceLabel: '学号', steps: [], forceText: false }],
+    };
+    const sourceColumns: SourceColumn[] = [
+      { id: 'src-0', label: '学号' },
+    ];
+    const rows: ExcelRow[] = [
+      { DataList: ['学号'], Index: 0 },
+      { DataList: ['202500000001'], Index: 1 },
+    ];
+    const slotConfigs = {};
+    const targetColumns: TargetColumn[] = [
+      { id: 'col-0', label: '学号' },
+    ];
+
+    const result = validateMappings(mappings, sourceColumns, rows, slotConfigs, targetColumns, 1);
+
+    expect(result.warnings[0]).toContain('包含长数字');
+    expect(result.warnings[0]).toContain('12位');
+  });
 });

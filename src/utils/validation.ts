@@ -1,4 +1,5 @@
-import type { MappingNode, SourceColumn, ExcelRow, SlotConfig, TargetColumn } from "@/types";
+import type { MappingNode, SourceColumn, ExcelRow, RowRole, SlotConfig, TargetColumn } from "@/types";
+import { getFirstEffectiveDataRowIndex } from "@/utils/excel";
 
 export interface ValidationResult {
   valid: boolean;
@@ -15,6 +16,9 @@ export function validateMappings(
   rows: ExcelRow[],
   slotConfigs: Record<string, SlotConfig>,
   targetColumns: TargetColumn[] = [],
+  dataRowStart = 0,
+  headerRange?: { start: number; end: number } | null,
+  rowRoles: RowRole[] = [],
 ): ValidationResult {
   const errors: string[] = [];
   const warnings: string[] = [];
@@ -104,14 +108,22 @@ export function validateMappings(
   }
 
   // 3. 检查长数字列是否开启 forceText
-  if (rows.length > 0) {
+  const effectiveDataStart = getFirstEffectiveDataRowIndex(rows, dataRowStart, headerRange);
+  const dataStartRole = rowRoles[effectiveDataStart];
+  if (rowRoles.length > 0 && ["note", "separator", "repeat-header"].includes(dataStartRole)) {
+    warnings.push('当前数据起始行附近存在说明行、空隔行或重复抬头，系统已尝试自动跳过，请再次确认样本数据');
+  }
+
+  const sampleRow = rows[effectiveDataStart] || null;
+
+  if (sampleRow) {
     for (const [targetId, nodes] of Object.entries(mappings)) {
       const hasForceText = nodes.some(n => n.forceText);
       if (!hasForceText) {
         for (const node of nodes) {
           const colIndex = parseInt(node.sourceId.replace('src-', ''), 10);
           if (colIndex >= 0 && colIndex < sourceColumns.length) {
-            const sampleValue = rows[0]?.DataList[colIndex] || '';
+            const sampleValue = sampleRow.DataList[colIndex] || '';
             if (sampleValue.length > 11 && /^\d+$/.test(sampleValue)) {
               warnings.push(`目标列 "${getTargetLabel(targetId)}" 包含长数字 (${sampleValue.length}位)，建议开启"深度锁定格式"防止科学计数法`);
               break;
@@ -123,6 +135,13 @@ export function validateMappings(
           }
         }
       }
+    }
+  }
+
+  if (headerRange) {
+    const effectiveHeaderSpan = headerRange.end - headerRange.start + 1;
+    if (effectiveHeaderSpan >= 3) {
+      warnings.push(`当前表头跨度为 ${effectiveHeaderSpan} 行，请确认中间是否夹有说明行或重复抬头`);
     }
   }
 
