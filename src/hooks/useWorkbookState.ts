@@ -1,12 +1,14 @@
 import { useState, useMemo } from "react";
-import type { ExcelRow, TargetColumn, TemplateResponse } from "@/types";
+import type { ExcelRow, RowRole, SheetOption, TargetColumn, TemplateResponse, TemplateSheet } from "@/types";
 import { safeCallParse } from "@/utils/bridge";
 import { showToast } from "@/utils/toast";
-import { parseSourceColumns, parseTargetColumnsFromRows } from "@/utils/excel";
-
-interface SheetOption {
-  SheetName: string;
-}
+import {
+  analyzeSourceLayout,
+  analyzeTemplateHeaderRange,
+  parseSourceColumns,
+  parseTargetColumnsFromRows,
+  getRowRolesForRange,
+} from "@/utils/excel";
 
 interface SourceLoadResponse {
   LoadStatus: number;
@@ -44,31 +46,53 @@ export const useWorkbookState = ({
   const [currentSheetIndex, setCurrentSheetIndex] = useState(0);
   const [last, setLast] = useState(0);
   const [rows, setRows] = useState<ExcelRow[]>([]);
-  // 使用 confirmedRange 来驱动 sourceColumns 的派生，确保状态同步
   const [confirmedRange, setConfirmedRange] = useState<{ start: number; end: number } | null>(null);
   
   const [isSheetLoaded, setIsSheetLoaded] = useState(false);
   const [headerRowStart, setHeaderRowStart] = useState(0);
   const [headerRowEnd, setHeaderRowEnd] = useState(0);
-  const [dataRowStart, setDataRowStart] = useState(1); // 新增：数据起始行
+  const [dataRowStart, setDataRowStart] = useState(1);
   const [isHeaderConfirmed, setIsHeaderConfirmed] = useState(false);
+  const [sourceRecommendationHints, setSourceRecommendationHints] = useState<string[]>([]);
+  const [sourceRecommendationConfidence, setSourceRecommendationConfidence] = useState<"high" | "medium" | "low">("low");
+  const [sourceRepeatHeaderRows, setSourceRepeatHeaderRows] = useState<number[]>([]);
 
-  // 派生源字段列表
   const sourceColumns = useMemo(() => {
     if (!rows || rows.length === 0) return [];
-    
-    // 如果已确认表头，使用确认的范围；否则默认使用第一行（索引 0）
-    const start = confirmedRange ? confirmedRange.start : 0;
-    const end = confirmedRange ? confirmedRange.end : 0;
-    
-    return parseSourceColumns(rows, start, end);
-  }, [rows, confirmedRange]);
+
+    return parseSourceColumns(rows, headerRowStart, headerRowEnd);
+  }, [headerRowEnd, headerRowStart, rows]);
+  const sourceRowRoles = useMemo<RowRole[]>(
+    () => getRowRolesForRange(rows, { start: headerRowStart, end: headerRowEnd }),
+    [headerRowEnd, headerRowStart, rows],
+  );
 
   const [templatePath, setTemplatePath] = useState<string | null>(null);
-  const [templateRows, setTemplateRows] = useState<ExcelRow[]>([]);
+  const [templateSheets, setTemplateSheets] = useState<TemplateSheet[]>([]);
+  const [currentTemplateSheetIndex, setCurrentTemplateSheetIndex] = useState(0);
   const [targetColumns, setTargetColumns] = useState<TargetColumn[]>([]);
   const [templateHeaderRowStart, setTemplateHeaderRowStart] = useState(0);
   const [templateHeaderRowEnd, setTemplateHeaderRowEnd] = useState(0);
+  const [isTemplateHeaderConfirmed, setIsTemplateHeaderConfirmed] = useState(false);
+  const [templateRecommendationHints, setTemplateRecommendationHints] = useState<string[]>([]);
+  const [templateRecommendationConfidence, setTemplateRecommendationConfidence] = useState<"high" | "medium" | "low">("low");
+  const [templateRepeatHeaderRows, setTemplateRepeatHeaderRows] = useState<number[]>([]);
+
+  const templateRows = useMemo<ExcelRow[]>(() => {
+    const currentSheet = templateSheets[currentTemplateSheetIndex];
+    if (!currentSheet) {
+      return [];
+    }
+
+    return currentSheet.Rows.map((row) => ({
+      Index: row.I,
+      DataList: row.R.map((cell) => cell.D),
+    }));
+  }, [currentTemplateSheetIndex, templateSheets]);
+  const templateRowRoles = useMemo<RowRole[]>(
+    () => getRowRolesForRange(templateRows, { start: templateHeaderRowStart, end: templateHeaderRowEnd }),
+    [templateHeaderRowEnd, templateHeaderRowStart, templateRows],
+  );
 
   const loadExcelData = async (selectedFilePath: string, page: number, lastValue = last) => {
     return safeCallParse<SourceLoadResponse>("Excel_Original_Load", {
@@ -78,31 +102,97 @@ export const useWorkbookState = ({
     });
   };
 
-  const applyRows = (loadedRows: ExcelRow[]) => {
-    if (loadedRows.length === 0) {
-      setConfirmedRange(null);
-      setRows([]);
-      return;
-    }
-
-    // 性能优化：React State 仅保留前 100 行用于前端预览，防止大文件导致内存溢出
-    setRows(loadedRows.slice(0, 100));
-    setConfirmedRange(null); // 加载新文件时重置确认范围，默认显示第一行
-  };
-
-  const resetSourceFlow = () => {
-    setSheets([]);
-    setRows([]);
+  const resetSourceHeaderState = () => {
     setConfirmedRange(null);
     setHeaderRowStart(0);
     setHeaderRowEnd(0);
     setDataRowStart(1);
     setIsSheetLoaded(false);
     setIsHeaderConfirmed(false);
+    setSourceRecommendationHints([]);
+    setSourceRecommendationConfidence("low");
+    setSourceRepeatHeaderRows([]);
+  };
+
+  const invalidateConfirmedHeader = () => {
+    setConfirmedRange(null);
+    setIsHeaderConfirmed(false);
+    onMappingsReset();
+    onPreviewReset();
+    onErrorReset();
+  };
+
+  const resetSourceDependents = () => {
     onMappingsReset();
     onSlotConfigsReset();
     onPreviewReset();
     onErrorReset();
+  };
+
+  const resetTemplateHeaderState = () => {
+    setTemplateHeaderRowStart(0);
+    setTemplateHeaderRowEnd(0);
+    setIsTemplateHeaderConfirmed(false);
+    setTargetColumns([]);
+    setTemplateRecommendationHints([]);
+    setTemplateRecommendationConfidence("low");
+    setTemplateRepeatHeaderRows([]);
+  };
+
+  const invalidateTemplateHeader = () => {
+    setIsTemplateHeaderConfirmed(false);
+    setTargetColumns([]);
+    onMappingsReset();
+    onSlotConfigsReset();
+    onPreviewReset();
+    onErrorReset();
+  };
+
+  const applyRows = (loadedRows: ExcelRow[]) => {
+    setConfirmedRange(null);
+    setIsHeaderConfirmed(false);
+
+    if (loadedRows.length === 0) {
+      setHeaderRowStart(0);
+      setHeaderRowEnd(0);
+      setDataRowStart(1);
+      setRows([]);
+      return;
+    }
+
+    const nextRows = loadedRows.slice(0, 100);
+    const recommendation = analyzeSourceLayout(nextRows);
+
+    setRows(nextRows);
+    setHeaderRowStart(recommendation.headerStart);
+    setHeaderRowEnd(recommendation.headerEnd);
+    setDataRowStart(recommendation.dataStart);
+    setSourceRecommendationHints(recommendation.metadata.hints);
+    setSourceRecommendationConfidence(recommendation.metadata.confidence);
+    setSourceRepeatHeaderRows(recommendation.metadata.repeatHeaderRows);
+  };
+
+  const applyTemplateHeaderRecommendation = (sheet?: TemplateSheet) => {
+    const currentRows = (sheet?.Rows || []).map((row) => ({
+      Index: row.I,
+      DataList: row.R.map((cell) => cell.D),
+    }));
+    const recommendation = analyzeTemplateHeaderRange(currentRows);
+
+    setTemplateHeaderRowStart(recommendation.headerStart);
+    setTemplateHeaderRowEnd(recommendation.headerEnd);
+    setTemplateRecommendationHints(recommendation.metadata.hints);
+    setTemplateRecommendationConfidence(recommendation.metadata.confidence);
+    setTemplateRepeatHeaderRows(recommendation.metadata.repeatHeaderRows);
+  };
+
+  const resetSourceFlow = () => {
+    setSheets([]);
+    setRows([]);
+    setCurrentSheetIndex(0);
+    setLast(0);
+    resetSourceHeaderState();
+    resetSourceDependents();
   };
 
   const loadSheetData = async (selectedFilePath: string, sheetIndex = 0, lastValue = last) => {
@@ -128,10 +218,9 @@ export const useWorkbookState = ({
       }
 
       setCurrentSheetIndex(sheetIndex);
+      resetSourceDependents();
 
-      if (data.Data?.Rows) {
-        applyRows(data.Data.Rows);
-      }
+      applyRows(data.Data?.Rows || []);
       if (data.Data?.Last !== undefined) {
         setLast(data.Data.Last);
       }
@@ -169,6 +258,16 @@ export const useWorkbookState = ({
       showToast("error", "请先选择源文件");
       return;
     }
+
+    if (isSheetLoaded && (isHeaderConfirmed || hasMappings())) {
+      const confirmed = window.confirm(
+        "重新加载源文件将重新识别表头，并清空当前映射与预览结果，是否继续？",
+      );
+      if (!confirmed) {
+        return;
+      }
+    }
+
     await loadSheetData(filePath, currentSheetIndex, last);
   };
 
@@ -198,9 +297,7 @@ export const useWorkbookState = ({
 
       setCurrentSheetIndex(value);
       setRows([]);
-      setConfirmedRange(null);
-      setIsSheetLoaded(false);
-      setIsHeaderConfirmed(false);
+      resetSourceHeaderState();
       onMappingsReset();
       onSlotConfigsReset();
       onPreviewReset();
@@ -246,6 +343,8 @@ export const useWorkbookState = ({
           setDataRowStart(headerRowEnd + 1);
         }
         onMappingsReset();
+        onPreviewReset();
+        onErrorReset();
         setIsHeaderConfirmed(true);
         showToast("success", "表头已确认");
         return;
@@ -265,6 +364,8 @@ export const useWorkbookState = ({
     setConfirmedRange({ start: 0, end: 0 });
     setIsHeaderConfirmed(true);
     onMappingsReset();
+    onPreviewReset();
+    onErrorReset();
     showToast("success", "已跳过");
   };
 
@@ -282,21 +383,26 @@ export const useWorkbookState = ({
         return;
       }
 
-      setTemplatePath(response.FilePath || null);
-
-      if (response.Template.Sheets?.length > 0) {
-        const firstSheet = response.Template.Sheets[0];
-        setTemplateRows(
-          firstSheet.Rows.map((row) => ({
-            Index: row.I,
-            DataList: row.R.map((cell) => cell.D),
-          })),
-        );
-      } else {
-        setTemplateRows([]);
+      const nextTemplateSheets = response.Template.Sheets || [];
+      if (nextTemplateSheets.length === 0) {
+        showToast("error", "模板数据为空");
+        return;
       }
 
-      showToast("success", response.Message || "模板加载成功");
+      setTemplatePath(response.FilePath || null);
+      setTemplateSheets(nextTemplateSheets);
+      setCurrentTemplateSheetIndex(0);
+      resetTemplateHeaderState();
+      applyTemplateHeaderRecommendation(nextTemplateSheets[0]);
+      onMappingsReset();
+      onSlotConfigsReset();
+      onPreviewReset();
+      onErrorReset();
+
+      const message = nextTemplateSheets.length > 1
+        ? "模板加载成功，请选择目标工作表并确认模板表头"
+        : "模板加载成功，请确认模板表头";
+      showToast("success", message);
     } catch {
       showToast("error", "模板加载失败");
     } finally {
@@ -304,9 +410,48 @@ export const useWorkbookState = ({
     }
   };
 
+  const handleTemplateSheetChange = (value: number | null) => {
+    if (value === null || value === currentTemplateSheetIndex) {
+      return;
+    }
+
+    const nextSheet = templateSheets[value];
+    if (!nextSheet) {
+      return;
+    }
+
+    if (isTemplateHeaderConfirmed || targetColumns.length > 0 || hasMappings()) {
+      const confirmed = window.confirm(
+        `切换模板工作表将清空当前已确认的模板表头、目标列和映射配置，是否继续？\n\n将切换到：${nextSheet.SheetName}`,
+      );
+      if (!confirmed) {
+        return;
+      }
+    }
+
+    setCurrentTemplateSheetIndex(value);
+    resetTemplateHeaderState();
+    applyTemplateHeaderRecommendation(nextSheet);
+    onMappingsReset();
+    onSlotConfigsReset();
+    onPreviewReset();
+    onErrorReset();
+
+    if (nextSheet.Rows.length === 0) {
+      showToast("info", `已切换到模板工作表“${nextSheet.SheetName}”，该工作表暂无可用数据`);
+      return;
+    }
+
+    showToast("info", `已切换到模板工作表“${nextSheet.SheetName}”，请重新确认模板表头`);
+  };
+
   const confirmTemplateHeader = async () => {
     if (!templatePath) {
       showToast("error", "请先上传模板文件");
+      return;
+    }
+    if (templateRows.length === 0) {
+      showToast("error", "当前模板工作表没有可用数据，请先切换到有内容的工作表");
       return;
     }
     if (templateHeaderRowStart > templateHeaderRowEnd) {
@@ -330,6 +475,7 @@ export const useWorkbookState = ({
     try {
       const response = await safeCallParse<SimpleStatusResponse>("Excel_SetTemplateHeaderRows", {
         FilePath: templatePath,
+        SheetIndex: currentTemplateSheetIndex,
         HeaderRowStart: templateHeaderRowStart,
         HeaderRowEnd: templateHeaderRowEnd,
       });
@@ -337,6 +483,10 @@ export const useWorkbookState = ({
       if (response.Status === 1) {
         setTargetColumns(nextTargetColumns);
         onMappingsReset();
+        onSlotConfigsReset();
+        onPreviewReset();
+        onErrorReset();
+        setIsTemplateHeaderConfirmed(true);
         showToast("success", "模板表头已确认，目标列已更新");
       } else {
         showToast("error", response.Message || "模板表头设置失败");
@@ -349,12 +499,30 @@ export const useWorkbookState = ({
 
   const onHeaderRowStartChange = (value: number) => {
     setHeaderRowStart(value);
-    if (isHeaderConfirmed) setIsHeaderConfirmed(false);
+    if (confirmedRange || isHeaderConfirmed) {
+      invalidateConfirmedHeader();
+    }
   };
 
   const onHeaderRowEndChange = (value: number) => {
     setHeaderRowEnd(value);
-    if (isHeaderConfirmed) setIsHeaderConfirmed(false);
+    if (confirmedRange || isHeaderConfirmed) {
+      invalidateConfirmedHeader();
+    }
+  };
+
+  const onTemplateHeaderRowStartChange = (value: number) => {
+    setTemplateHeaderRowStart(value);
+    if (isTemplateHeaderConfirmed || targetColumns.length > 0) {
+      invalidateTemplateHeader();
+    }
+  };
+
+  const onTemplateHeaderRowEndChange = (value: number) => {
+    setTemplateHeaderRowEnd(value);
+    if (isTemplateHeaderConfirmed || targetColumns.length > 0) {
+      invalidateTemplateHeader();
+    }
   };
 
   return {
@@ -367,6 +535,10 @@ export const useWorkbookState = ({
     last,
     rows,
     sourceColumns,
+    sourceRowRoles,
+    sourceRecommendationHints,
+    sourceRecommendationConfidence,
+    sourceRepeatHeaderRows,
     targetColumns,
     isSheetLoaded,
     headerRowStart,
@@ -377,15 +549,23 @@ export const useWorkbookState = ({
     setDataRowStart,
     isHeaderConfirmed,
     templatePath,
+    templateSheets,
+    currentTemplateSheetIndex,
     templateRows,
+    templateRowRoles,
+    isTemplateHeaderConfirmed,
+    templateRecommendationHints,
+    templateRecommendationConfidence,
+    templateRepeatHeaderRows,
     templateHeaderRowStart,
-    setTemplateHeaderRowStart,
+    setTemplateHeaderRowStart: onTemplateHeaderRowStartChange,
     templateHeaderRowEnd,
-    setTemplateHeaderRowEnd,
+    setTemplateHeaderRowEnd: onTemplateHeaderRowEndChange,
     handleImport,
     handleLoadFile,
     handleSheetChange,
     handleUploadTemplate,
+    handleTemplateSheetChange,
     loadSheetData,
     confirmHeader,
     skipHeader,
