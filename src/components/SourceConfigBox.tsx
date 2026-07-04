@@ -1,3 +1,4 @@
+import { useMemo, useState } from "react";
 import { Upload, Check } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { 
@@ -8,7 +9,7 @@ import {
   SelectValue 
 } from "@/components/ui/select";
 import { ExcelPreview } from "./ExcelPreview";
-import type { ExcelRow } from "@/types";
+import type { ExcelRow, RowRole } from "@/types";
 
 interface SheetOption {
   SheetName: string;
@@ -21,9 +22,12 @@ interface SourceConfigBoxProps {
   sheets: SheetOption[];
   currentSheetIndex: number;
   rows: ExcelRow[];
+  rowRoles: RowRole[];
   headerRowStart: number;
   headerRowEnd: number;
   isHeaderConfirmed: boolean;
+  recommendationHints: string[];
+  recommendationConfidence: "high" | "medium" | "low";
   onImport: () => void;
   onLoadFile: () => void;
   onSheetChange: (index: number) => void;
@@ -35,6 +39,8 @@ interface SourceConfigBoxProps {
   onSkipHeader: () => void;
 }
 
+type SourceAdjustMode = "header-start" | "header-end" | "data-start" | null;
+
 export const SourceConfigBox = ({
   isSheetLoaded,
   loading,
@@ -42,9 +48,12 @@ export const SourceConfigBox = ({
   sheets,
   currentSheetIndex,
   rows,
+  rowRoles,
   headerRowStart,
   headerRowEnd,
   isHeaderConfirmed,
+  recommendationHints,
+  recommendationConfidence,
   onImport,
   onLoadFile,
   onSheetChange,
@@ -55,6 +64,48 @@ export const SourceConfigBox = ({
   onConfirmHeader,
   onSkipHeader
 }: SourceConfigBoxProps) => {
+  const [adjustMode, setAdjustMode] = useState<SourceAdjustMode>(null);
+  const activeAdjustMode = isHeaderConfirmed || rows.length === 0 ? null : adjustMode;
+
+  const selectionLabel = useMemo(() => {
+    switch (activeAdjustMode) {
+      case "header-start":
+        return "正在微调：表头起始行";
+      case "header-end":
+        return "正在微调：表头结束行";
+      case "data-start":
+        return "正在微调：数据起始行";
+      default:
+        return null;
+    }
+  }, [activeAdjustMode]);
+
+  const handlePreviewRowClick = (rowIndex: number) => {
+    if (!activeAdjustMode) return;
+
+    if (activeAdjustMode === "header-start") {
+      onSetHeaderRowStart(rowIndex);
+      if (rowIndex > headerRowEnd) {
+        onSetHeaderRowEnd(rowIndex);
+      }
+      return;
+    }
+
+    if (activeAdjustMode === "header-end") {
+      onSetHeaderRowEnd(rowIndex < headerRowStart ? headerRowStart : rowIndex);
+      return;
+    }
+
+    onSetDataRowStart(rowIndex <= headerRowEnd ? headerRowEnd + 1 : rowIndex);
+  };
+
+  const headerSummary = headerRowStart === headerRowEnd
+    ? `第 ${headerRowStart + 1} 行`
+    : `第 ${headerRowStart + 1} - ${headerRowEnd + 1} 行`;
+  const dataSummary = rows.length > 0
+    ? `第 ${Math.min(dataRowStart + 1, rows.length)} 行开始`
+    : "暂无可用数据";
+
   return (
     <section className="flex-1 bg-white border border-gray-200 rounded-xl p-4 shadow-sm min-w-0 flex flex-col gap-2">
       {/* File Selection Header */}
@@ -112,74 +163,92 @@ export const SourceConfigBox = ({
       {/* Data Preview & Header Config */}
       {rows.length > 0 && (
         <>
-          <ExcelPreview rows={rows} title="源文件" />
+          <ExcelPreview
+            rows={rows}
+            title="源文件"
+            headerRange={{ start: headerRowStart, end: headerRowEnd }}
+            dataRowStart={dataRowStart}
+            rowRoles={rowRoles}
+            onRowClick={handlePreviewRowClick}
+            activeSelectionLabel={selectionLabel}
+            hintText={
+              activeAdjustMode
+                ? "请直接点击上方预览中的目标行，系统会立即更新推荐结果。"
+                : "系统已先推荐表头与数据范围；如果不准，再点下面按钮后直接点预览里的行微调。"
+            }
+          />
           
-          <div className="pt-1.5 flex justify-between items-center bg-gray-50/40 p-2 rounded-lg" data-tour-id="tour-source-header">
-            <div className="flex items-center gap-2 min-w-0">
+          <div className="pt-1.5 flex justify-between items-center bg-gray-50/40 p-3 rounded-lg gap-3" data-tour-id="tour-source-header">
+            <div className="flex items-start gap-2 min-w-0">
               <div className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-black shrink-0 ${isHeaderConfirmed ? "bg-green-500 text-white" : "bg-blue-500 text-white"}`}>
                 {isHeaderConfirmed ? <Check size={12} /> : "2"}
               </div>
-              <span className="text-[10px] text-gray-400 font-bold uppercase tracking-tighter">表头范围</span>
-              <div className="flex items-center gap-1">
-                <Select 
-                  value={headerRowStart.toString()} 
-                  onValueChange={(v) => onSetHeaderRowStart(Number(v))}
-                >
-                  <SelectTrigger className="w-[85px] h-7 text-[11px] bg-white px-2">
-                    <SelectValue placeholder="起始行">
-                      {`第 ${headerRowStart + 1} 行`}
-                    </SelectValue>
-                  </SelectTrigger>
-                  <SelectContent>
-                    {rows.slice(0, 30).map((_, i) => (
-                      <SelectItem key={i} value={i.toString()}>第 {i + 1} 行</SelectItem>
+              <div className="space-y-2 min-w-0">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="text-[10px] text-gray-400 font-bold uppercase tracking-tighter">识别结果</span>
+                  <span className="text-[10px] rounded-full bg-blue-50 px-2 py-0.5 font-black text-blue-700">
+                    表头：{headerSummary}
+                  </span>
+                  <span className="text-[10px] rounded-full bg-emerald-50 px-2 py-0.5 font-black text-emerald-700">
+                    数据：{dataSummary}
+                  </span>
+                  {recommendationConfidence === "low" && (
+                    <span className="text-[10px] rounded-full bg-amber-50 px-2 py-0.5 font-black text-amber-700">
+                      低置信度
+                    </span>
+                  )}
+                </div>
+
+                {recommendationHints.length > 0 && (
+                  <div className="space-y-1">
+                    {recommendationHints.map((hint) => (
+                      <p key={hint} className="text-[10px] text-gray-500 leading-relaxed">
+                        {hint}
+                      </p>
                     ))}
-                  </SelectContent>
-                </Select>
-                <span className="text-gray-300 text-[10px]">至</span>
-                <Select 
-                  value={headerRowEnd.toString()} 
-                  onValueChange={(v) => onSetHeaderRowEnd(Number(v))}
-                >
-                  <SelectTrigger className="w-[85px] h-7 text-[11px] bg-white px-2">
-                    <SelectValue placeholder="结束行">
-                      {`第 ${headerRowEnd + 1} 行`}
-                    </SelectValue>
-                  </SelectTrigger>
-                  <SelectContent>
-                    {rows.slice(0, 30).map((_, i) => (
-                      <SelectItem key={i} value={i.toString()}>第 {i + 1} 行</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-              
-              <div className="h-4 w-px bg-gray-200 mx-1" />
-              
-              <div className="flex items-center gap-1.5">
-                <span className="text-[10px] text-gray-400 font-bold uppercase tracking-tighter">数据起始</span>
-                {rows.length > headerRowEnd + 1 ? (
-                <Select 
-                  value={dataRowStart.toString()} 
-                  onValueChange={(v) => onSetDataRowStart(Number(v))}
-                >
-                  <SelectTrigger className="w-[85px] h-7 text-[11px] bg-white px-2 border-orange-100 focus:ring-orange-100">
-                    <SelectValue placeholder="数据行">
-                      {`第 ${dataRowStart + 1} 行`}
-                    </SelectValue>
-                  </SelectTrigger>
-                  <SelectContent>
-                    {rows.slice(headerRowEnd + 1, headerRowEnd + 50).map((_, i) => {
-                      const idx = headerRowEnd + 1 + i;
-                      return (
-                        <SelectItem key={idx} value={idx.toString()}>第 {idx + 1} 行</SelectItem>
-                      );
-                    })}
-                  </SelectContent>
-                </Select>
-                ) : (
-                  <span className="text-[10px] text-amber-500 font-bold">无可用数据行</span>
+                  </div>
                 )}
+
+                <div className="flex flex-wrap gap-1.5">
+                  <Button
+                    type="button"
+                    variant={activeAdjustMode === "header-start" ? "default" : "outline"}
+                    size="sm"
+                    className="h-7 text-[10px] px-2"
+                    onClick={() => setAdjustMode(activeAdjustMode === "header-start" ? null : "header-start")}
+                  >
+                    调整表头起点
+                  </Button>
+                  <Button
+                    type="button"
+                    variant={activeAdjustMode === "header-end" ? "default" : "outline"}
+                    size="sm"
+                    className="h-7 text-[10px] px-2"
+                    onClick={() => setAdjustMode(activeAdjustMode === "header-end" ? null : "header-end")}
+                  >
+                    调整表头终点
+                  </Button>
+                  <Button
+                    type="button"
+                    variant={activeAdjustMode === "data-start" ? "default" : "outline"}
+                    size="sm"
+                    className="h-7 text-[10px] px-2"
+                    onClick={() => setAdjustMode(activeAdjustMode === "data-start" ? null : "data-start")}
+                  >
+                    调整数据起始
+                  </Button>
+                  {activeAdjustMode && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="h-7 text-[10px] px-2 text-gray-500"
+                      onClick={() => setAdjustMode(null)}
+                    >
+                      结束微调
+                    </Button>
+                  )}
+                </div>
               </div>
             </div>
             
@@ -189,7 +258,7 @@ export const SourceConfigBox = ({
                 className="bg-emerald-600 hover:bg-emerald-700 text-white h-7 text-[10px] px-2 shadow-sm" 
                 size="sm"
               >
-                确认
+                使用当前结果
               </Button>
               <Button 
                 onClick={onSkipHeader} 
@@ -197,7 +266,7 @@ export const SourceConfigBox = ({
                 size="sm" 
                 className="h-7 text-[10px] text-gray-400 px-1 hover:text-gray-600"
               >
-                跳过
+                按首行处理
               </Button>
             </div>
           </div>
