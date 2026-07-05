@@ -65,6 +65,7 @@ describe("SortableItem", () => {
     });
 
     await user.click(screen.getByTitle("转换工厂"));
+    await user.click(await screen.findByText(/高级转换/));
     await user.type(await screen.findByLabelText("替换查找内容"), "身份证");
     await user.type(await screen.findByLabelText("替换目标内容"), "证件");
 
@@ -84,6 +85,7 @@ describe("SortableItem", () => {
     });
 
     await user.click(screen.getByTitle("转换工厂"));
+    await user.click(await screen.findByText(/高级转换/));
     const input = await screen.findByLabelText("日期输出格式");
     fireEvent.change(input, { target: { value: "YYYY年MM月DD日" } });
 
@@ -115,6 +117,7 @@ describe("SortableItem", () => {
     });
 
     await user.click(screen.getByTitle("转换工厂"));
+    await user.click(await screen.findByText(/高级转换/));
     const threshold = await screen.findByLabelText("分级阈值-1");
     fireEvent.change(threshold, { target: { value: "95" } });
 
@@ -145,6 +148,7 @@ describe("SortableItem", () => {
     });
 
     await user.click(screen.getByTitle("转换工厂"));
+    await user.click(await screen.findByText(/高级转换/));
     const keepStart = await screen.findByLabelText("身份证前段保留位数");
     const keepEnd = await screen.findByLabelText("身份证后段保留位数");
     await user.clear(keepStart);
