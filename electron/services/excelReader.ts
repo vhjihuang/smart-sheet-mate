@@ -11,12 +11,23 @@ interface ExcelRow {
   Index: number;
 }
 
+interface MergeRange {
+  startRow: number;
+  startCol: number;
+  endRow: number;
+  endCol: number;
+}
+
+type ColWidths = number[];
+
 interface LoadSourceResult {
   LoadStatus: number;
   Message: string;
   Data?: {
     Sheets?: { SheetName: string }[];
     Rows?: ExcelRow[];
+    Merges?: MergeRange[];
+    ColWidths?: ColWidths;
     Last?: number;
   };
 }
@@ -43,6 +54,8 @@ interface TemplateLoadResult {
       Count_Columns: number;
       Count_Lines: number;
       Rows: TemplateRow[];
+      Merges?: MergeRange[];
+      ColWidths?: ColWidths;
     }[];
   };
 }
@@ -75,9 +88,39 @@ function processMergedCells(ws: XLSX.WorkSheet): void {
 }
 
 /**
+ * 提取合并单元格范围，过滤掉超出预览行数限制的项
+ * 避免前端渲染时 merges 引用不存在的行索引
+ */
+function extractMerges(ws: XLSX.WorkSheet, rowLimit: number): MergeRange[] {
+  const merges = ws['!merges'] || [];
+  return merges
+    .filter((m) => m.e.r < rowLimit)
+    .map((m) => ({
+      startRow: m.s.r,
+      startCol: m.s.c,
+      endRow: m.e.r,
+      endCol: m.e.c,
+    }));
+}
+
+/**
+ * 提取列宽（像素），来自 SheetJS 的 !cols 字段
+ * 缺失或非数字的项返回 0，由前端兜底（均分或按内容自适应）
+ */
+function extractColWidths(ws: XLSX.WorkSheet, colCount: number): ColWidths {
+  const cols = ws['!cols'] || [];
+  const widths: ColWidths = [];
+  for (let i = 0; i < colCount; i += 1) {
+    const wpx = cols[i]?.wpx;
+    widths.push(typeof wpx === 'number' && wpx > 0 ? Math.round(wpx) : 0);
+  }
+  return widths;
+}
+
+/**
  * 将 SheetJS WorkSheet 转换为内部 ExcelRow[] 格式
  */
-function sheetToExcelRows(ws: XLSX.WorkSheet): ExcelRow[] {
+function sheetToExcelRows(ws: XLSX.WorkSheet): { rows: ExcelRow[]; merges: MergeRange[]; colWidths: ColWidths } {
   // 使用 sheet_to_json 以数组格式获取所有数据
   const rawRows = XLSX.utils.sheet_to_json<string[]>(ws, {
     header: 1,    // 返回数组
@@ -90,11 +133,18 @@ function sheetToExcelRows(ws: XLSX.WorkSheet): ExcelRow[] {
   // 预览只需要前面的数据，正式导出由 exportEngine 处理
   const limit = 1000;
   const slicedRows = rawRows.slice(0, limit);
+  const merges = extractMerges(ws, limit);
+  const colCount = slicedRows.reduce((max, r) => Math.max(max, r?.length || 0), 0);
+  const colWidths = extractColWidths(ws, colCount);
 
-  return slicedRows.map((dataList, index) => ({
-    DataList: dataList.map(cell => (cell == null ? '' : String(cell))),
-    Index: index,
-  }));
+  return {
+    rows: slicedRows.map((dataList, index) => ({
+      DataList: dataList.map(cell => (cell == null ? '' : String(cell))),
+      Index: index,
+    })),
+    merges,
+    colWidths,
+  };
 }
 
 // ══════════════════════════════════════════
@@ -203,7 +253,7 @@ export async function loadSourceData(params: {
     // 处理合并单元格
     processMergedCells(ws);
 
-    const rows = sheetToExcelRows(ws);
+    const { rows, merges, colWidths } = sheetToExcelRows(ws);
 
     if (rows.length === 0) {
       return { LoadStatus: 0, Message: '该工作表没有数据' };
@@ -212,7 +262,7 @@ export async function loadSourceData(params: {
     return {
       LoadStatus: 1,
       Message: '加载成功',
-      Data: { Rows: rows, Last: rows.length },
+      Data: { Rows: rows, Merges: merges, ColWidths: colWidths, Last: rows.length },
     };
   } catch (err: unknown) {
     // 常见错误分类处理
@@ -278,6 +328,7 @@ export async function loadTemplateFile(win: BrowserWindow): Promise<TemplateLoad
           Count_Columns: 0,
           Count_Lines: 0,
           Rows: [],
+          Merges: [],
         };
       }
 
@@ -298,11 +349,18 @@ export async function loadTemplateFile(win: BrowserWindow): Promise<TemplateLoad
         })),
       }));
 
+      // 模板预览也保留合并信息，便于前端还原视觉
+      const rowLimit = Math.min(rawRows.length, 1000);
+      const merges = extractMerges(ws, rowLimit);
+      const colWidths = extractColWidths(ws, colCount);
+
       return {
         SheetName: sheetName,
         Count_Columns: colCount,
         Count_Lines: rawRows.length,
         Rows: templateRows,
+        Merges: merges,
+        ColWidths: colWidths,
       };
     });
 

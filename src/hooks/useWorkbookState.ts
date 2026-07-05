@@ -1,5 +1,5 @@
 import { useState, useMemo } from "react";
-import type { ExcelRow, RowRole, SheetOption, TargetColumn, TemplateResponse, TemplateSheet } from "@/types";
+import type { ColWidths, ExcelRow, MergeRange, RowRole, SheetOption, TargetColumn, TemplateResponse, TemplateSheet } from "@/types";
 import { safeCallParse } from "@/utils/bridge";
 import { showToast } from "@/utils/toast";
 import {
@@ -16,6 +16,8 @@ interface SourceLoadResponse {
   Data?: {
     Sheets?: SheetOption[];
     Rows?: ExcelRow[];
+    Merges?: MergeRange[];
+    ColWidths?: ColWidths;
     Last?: number;
   };
 }
@@ -56,6 +58,8 @@ export const useWorkbookState = ({
   const [sourceRecommendationHints, setSourceRecommendationHints] = useState<string[]>([]);
   const [sourceRecommendationConfidence, setSourceRecommendationConfidence] = useState<"high" | "medium" | "low">("low");
   const [sourceRepeatHeaderRows, setSourceRepeatHeaderRows] = useState<number[]>([]);
+  const [sourceMerges, setSourceMerges] = useState<MergeRange[]>([]);
+  const [sourceColWidths, setSourceColWidths] = useState<ColWidths>([]);
 
   const sourceColumns = useMemo(() => {
     if (!rows || rows.length === 0) return [];
@@ -77,6 +81,8 @@ export const useWorkbookState = ({
   const [templateRecommendationHints, setTemplateRecommendationHints] = useState<string[]>([]);
   const [templateRecommendationConfidence, setTemplateRecommendationConfidence] = useState<"high" | "medium" | "low">("low");
   const [templateRepeatHeaderRows, setTemplateRepeatHeaderRows] = useState<number[]>([]);
+  const [templateMerges, setTemplateMerges] = useState<MergeRange[]>([]);
+  const [templateColWidths, setTemplateColWidths] = useState<ColWidths>([]);
 
   const templateRows = useMemo<ExcelRow[]>(() => {
     const currentSheet = templateSheets[currentTemplateSheetIndex];
@@ -112,6 +118,8 @@ export const useWorkbookState = ({
     setSourceRecommendationHints([]);
     setSourceRecommendationConfidence("low");
     setSourceRepeatHeaderRows([]);
+    setSourceMerges([]);
+    setSourceColWidths([]);
   };
 
   const invalidateConfirmedHeader = () => {
@@ -137,6 +145,8 @@ export const useWorkbookState = ({
     setTemplateRecommendationHints([]);
     setTemplateRecommendationConfidence("low");
     setTemplateRepeatHeaderRows([]);
+    setTemplateMerges([]);
+    setTemplateColWidths([]);
   };
 
   const invalidateTemplateHeader = () => {
@@ -148,7 +158,11 @@ export const useWorkbookState = ({
     onErrorReset();
   };
 
-  const applyRows = (loadedRows: ExcelRow[]) => {
+  const applyRows = (
+    loadedRows: ExcelRow[],
+    loadedMerges: MergeRange[] = [],
+    loadedColWidths: ColWidths = [],
+  ) => {
     setConfirmedRange(null);
     setIsHeaderConfirmed(false);
 
@@ -157,6 +171,8 @@ export const useWorkbookState = ({
       setHeaderRowEnd(0);
       setDataRowStart(1);
       setRows([]);
+      setSourceMerges([]);
+      setSourceColWidths([]);
       return;
     }
 
@@ -170,6 +186,8 @@ export const useWorkbookState = ({
     setSourceRecommendationHints(recommendation.metadata.hints);
     setSourceRecommendationConfidence(recommendation.metadata.confidence);
     setSourceRepeatHeaderRows(recommendation.metadata.repeatHeaderRows);
+    setSourceMerges(loadedMerges);
+    setSourceColWidths(loadedColWidths);
   };
 
   const applyTemplateHeaderRecommendation = (sheet?: TemplateSheet) => {
@@ -220,7 +238,7 @@ export const useWorkbookState = ({
       setCurrentSheetIndex(sheetIndex);
       resetSourceDependents();
 
-      applyRows(data.Data?.Rows || []);
+      applyRows(data.Data?.Rows || [], data.Data?.Merges || [], data.Data?.ColWidths || []);
       if (data.Data?.Last !== undefined) {
         setLast(data.Data.Last);
       }
@@ -304,7 +322,7 @@ export const useWorkbookState = ({
       onErrorReset();
 
       if (data.Data?.Rows) {
-        applyRows(data.Data.Rows);
+        applyRows(data.Data.Rows, data.Data?.Merges || [], data.Data?.ColWidths || []);
       }
       if (data.Data?.Last !== undefined) {
         setLast(data.Data.Last);
@@ -394,6 +412,8 @@ export const useWorkbookState = ({
       setCurrentTemplateSheetIndex(0);
       resetTemplateHeaderState();
       applyTemplateHeaderRecommendation(nextTemplateSheets[0]);
+      setTemplateMerges(nextTemplateSheets[0]?.Merges || []);
+      setTemplateColWidths(nextTemplateSheets[0]?.ColWidths || []);
       onMappingsReset();
       onSlotConfigsReset();
       onPreviewReset();
@@ -432,6 +452,8 @@ export const useWorkbookState = ({
     setCurrentTemplateSheetIndex(value);
     resetTemplateHeaderState();
     applyTemplateHeaderRecommendation(nextSheet);
+    setTemplateMerges(nextSheet?.Merges || []);
+    setTemplateColWidths(nextSheet?.ColWidths || []);
     onMappingsReset();
     onSlotConfigsReset();
     onPreviewReset();
@@ -539,6 +561,8 @@ export const useWorkbookState = ({
     sourceRecommendationHints,
     sourceRecommendationConfidence,
     sourceRepeatHeaderRows,
+    sourceMerges,
+    sourceColWidths,
     targetColumns,
     isSheetLoaded,
     headerRowStart,
@@ -557,6 +581,8 @@ export const useWorkbookState = ({
     templateRecommendationHints,
     templateRecommendationConfidence,
     templateRepeatHeaderRows,
+    templateMerges,
+    templateColWidths,
     templateHeaderRowStart,
     setTemplateHeaderRowStart: onTemplateHeaderRowStartChange,
     templateHeaderRowEnd,

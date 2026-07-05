@@ -63,6 +63,23 @@ export interface SheetOption {
   SheetName: string;
 }
 
+/**
+ * 合并单元格范围（行号/列号均为 0-based）
+ * 与 SheetJS 的 !merges 结构对应，但只保留渲染所需字段
+ */
+export interface MergeRange {
+  startRow: number;
+  startCol: number;
+  endRow: number;
+  endCol: number;
+}
+
+/**
+ * 列宽数据（与 SheetJS !cols 对应）
+ * 每项为像素宽度（wpx），0 表示该列未指定宽度（由前端兜底处理）
+ */
+export type ColWidths = number[];
+
 // 预览数据结果
 export interface PreviewData {
   columnId: string;
@@ -85,6 +102,8 @@ export interface TemplateSheet {
   Count_Columns: number;
   Count_Lines: number;
   Rows: TemplateRow[];
+  Merges?: MergeRange[];   // 合并单元格范围列表
+  ColWidths?: ColWidths;   // 列宽（像素），与 SheetJS !cols 对应
 }
 
 export interface TemplateResponse {
