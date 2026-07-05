@@ -1,7 +1,5 @@
 import { useDraggable } from "@dnd-kit/core";
 
-export const columnClass = "px-4 py-2 border border-gray-200 rounded-md bg-white shadow-sm cursor-grab text-sm";
-
 interface DraggableItemProps {
   id: string;
   name: string;
@@ -19,7 +17,7 @@ export const DraggableItem = ({ id, name, isDisabled }: DraggableItemProps) => {
       ref={setNodeRef}
       {...(isDisabled ? {} : listeners)}
       {...(isDisabled ? {} : attributes)}
-      className={`${columnClass} ${isDragging ? "opacity-50" : isDisabled ? "opacity-40 cursor-not-allowed" : ""}`}
+      className={`px-3 py-2 bg-white border border-gray-200 rounded-lg text-sm font-medium shadow-sm flex items-center gap-2 cursor-grab active:cursor-grabbing hover:border-blue-300 hover:bg-blue-50/30 transition-all ${isDragging ? "opacity-50" : isDisabled ? "opacity-40 cursor-not-allowed" : ""}`}
     >
       {name}
     </div>

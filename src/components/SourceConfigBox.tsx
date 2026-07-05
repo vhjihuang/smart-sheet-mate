@@ -135,7 +135,7 @@ export const SourceConfigBox = ({
             onClick={onLoadFile} 
             disabled={loading} 
             variant={isSheetLoaded ? "outline" : "default"} 
-            className={!isSheetLoaded ? "bg-indigo-600 hover:bg-indigo-700 text-white h-7 px-2 text-[10px]" : "h-7 px-2 text-[10px]"} 
+            className={!isSheetLoaded ? "bg-indigo-600 hover:bg-indigo-700 text-white h-7 px-2 text-xs" : "h-7 px-2 text-xs"}
             size="sm"
           >
             {isSheetLoaded ? "刷新" : "加载"}
@@ -214,7 +214,7 @@ export const SourceConfigBox = ({
                     type="button"
                     variant={activeAdjustMode === "header-start" ? "default" : "outline"}
                     size="sm"
-                    className="h-7 text-[10px] px-2"
+                    className="h-7 text-xs px-2"
                     onClick={() => setAdjustMode(activeAdjustMode === "header-start" ? null : "header-start")}
                   >
                     调整表头起点
@@ -223,7 +223,7 @@ export const SourceConfigBox = ({
                     type="button"
                     variant={activeAdjustMode === "header-end" ? "default" : "outline"}
                     size="sm"
-                    className="h-7 text-[10px] px-2"
+                    className="h-7 text-xs px-2"
                     onClick={() => setAdjustMode(activeAdjustMode === "header-end" ? null : "header-end")}
                   >
                     调整表头终点
@@ -232,7 +232,7 @@ export const SourceConfigBox = ({
                     type="button"
                     variant={activeAdjustMode === "data-start" ? "default" : "outline"}
                     size="sm"
-                    className="h-7 text-[10px] px-2"
+                    className="h-7 text-xs px-2"
                     onClick={() => setAdjustMode(activeAdjustMode === "data-start" ? null : "data-start")}
                   >
                     调整数据起始
@@ -242,7 +242,7 @@ export const SourceConfigBox = ({
                       type="button"
                       variant="ghost"
                       size="sm"
-                      className="h-7 text-[10px] px-2 text-gray-500"
+                      className="h-7 text-xs px-2 text-gray-500"
                       onClick={() => setAdjustMode(null)}
                     >
                       结束微调
@@ -255,7 +255,7 @@ export const SourceConfigBox = ({
             <div className="flex gap-1 ml-2">
               <Button 
                 onClick={onConfirmHeader} 
-                className="bg-emerald-600 hover:bg-emerald-700 text-white h-7 text-[10px] px-2 shadow-sm" 
+                className="bg-emerald-600 hover:bg-emerald-700 text-white h-7 text-xs px-2 shadow-sm" 
                 size="sm"
               >
                 使用当前结果
@@ -264,7 +264,7 @@ export const SourceConfigBox = ({
                 onClick={onSkipHeader} 
                 variant="ghost" 
                 size="sm" 
-                className="h-7 text-[10px] text-gray-400 px-1 hover:text-gray-600"
+                className="h-7 text-xs text-gray-400 px-1 hover:text-gray-600"
               >
                 按首行处理
               </Button>

@@ -123,7 +123,7 @@ export const ExcelPreview = ({
                   <div className="flex flex-col items-center gap-1">
                     <span>{i + 1}</span>
                     {getRoleBadge(rowRoles[i]) && (
-                      <span className={`rounded px-1 py-0.5 text-[8px] font-black ${getRoleBadge(rowRoles[i])!.className}`}>
+                      <span className={`rounded px-1 py-0.5 text-[10px] font-black ${getRoleBadge(rowRoles[i])!.className}`}>
                         {getRoleBadge(rowRoles[i])!.label}
                       </span>
                     )}

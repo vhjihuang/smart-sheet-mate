@@ -191,7 +191,7 @@ export const TemplateConfigBox = ({
                       type="button"
                       variant={activeAdjustMode === "header-start" ? "default" : "outline"}
                       size="sm"
-                      className="h-7 text-[10px] px-2"
+                      className="h-7 text-xs px-2"
                       onClick={() => setAdjustMode(activeAdjustMode === "header-start" ? null : "header-start")}
                     >
                       调整表头起点
@@ -200,7 +200,7 @@ export const TemplateConfigBox = ({
                       type="button"
                       variant={activeAdjustMode === "header-end" ? "default" : "outline"}
                       size="sm"
-                      className="h-7 text-[10px] px-2"
+                      className="h-7 text-xs px-2"
                       onClick={() => setAdjustMode(activeAdjustMode === "header-end" ? null : "header-end")}
                     >
                       调整表头终点
@@ -210,7 +210,7 @@ export const TemplateConfigBox = ({
                         type="button"
                         variant="ghost"
                         size="sm"
-                        className="h-7 text-[10px] px-2 text-gray-500"
+                        className="h-7 text-xs px-2 text-gray-500"
                         onClick={() => setAdjustMode(null)}
                       >
                         结束微调
@@ -222,7 +222,7 @@ export const TemplateConfigBox = ({
 
               <Button
                 onClick={onConfirmTemplateHeader}
-                className="bg-indigo-600 hover:bg-indigo-700 text-white h-7 text-[10px] px-2 ml-2 shadow-sm"
+                className="bg-indigo-600 hover:bg-indigo-700 text-white h-7 text-xs px-2 ml-2 shadow-sm"
                 size="sm"
               >
                 使用当前结果
