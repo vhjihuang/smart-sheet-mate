@@ -42,6 +42,7 @@ describe("config boxes interactive row selection", () => {
       />,
     );
 
+    await user.click(screen.getByRole("button", { name: "高级调整" }));
     await user.click(screen.getByRole("button", { name: "调整数据起始" }));
     await user.click(screen.getByRole("button", { name: "源文件第 3 行" }));
 
@@ -73,6 +74,7 @@ describe("config boxes interactive row selection", () => {
       />,
     );
 
+    await user.click(screen.getByRole("button", { name: "高级调整" }));
     await user.click(screen.getByRole("button", { name: "调整表头终点" }));
     await user.click(screen.getByRole("button", { name: "模板第 2 行" }));
 
