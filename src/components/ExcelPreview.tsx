@@ -1,4 +1,5 @@
-import { FileSpreadsheet } from "lucide-react";
+import { useState } from "react";
+import { FileSpreadsheet, ChevronDown } from "lucide-react";
 import type { ExcelRow, RowRole } from "@/types";
 import { getColumnLabel } from "@/utils/excel";
 
@@ -26,6 +27,9 @@ export const ExcelPreview = ({
   if (!rows || rows.length === 0) return null;
 
   const isInteractive = typeof onRowClick === "function";
+  const PREVIEW_LIMIT = 50;
+  const [expanded, setExpanded] = useState(false);
+  const displayRows = expanded ? rows : rows.slice(0, PREVIEW_LIMIT);
   const getRoleBadge = (role?: RowRole) => {
     switch (role) {
       case "title":
@@ -98,7 +102,7 @@ export const ExcelPreview = ({
             </tr>
           </thead>
           <tbody className="divide-y divide-gray-50">
-            {rows.slice(0, 50).map((row, i) => (
+            {displayRows.map((row, i) => (
               <tr
                 key={i}
                 role={isInteractive ? "button" : undefined}
@@ -140,10 +144,27 @@ export const ExcelPreview = ({
                 ))}
               </tr>
             ))}
-            {rows.length > 50 && (
+            {!expanded && rows.length > PREVIEW_LIMIT && (
               <tr>
-                <td colSpan={(rows[0]?.DataList?.length || 0) + 1} className="p-2 text-center text-gray-400 italic bg-gray-50/10">
-                  仅展示前 50 行数据以保证性能...
+                <td colSpan={(rows[0]?.DataList?.length || 0) + 1} className="p-1 text-center bg-gray-50/10">
+                  <button
+                    onClick={(e) => { e.stopPropagation(); setExpanded(true); }}
+                    className="text-[10px] text-blue-500 hover:text-blue-700 font-bold py-1 px-3 rounded-md hover:bg-blue-50 transition-colors flex items-center gap-1 mx-auto"
+                  >
+                    <ChevronDown size={12} /> 展开全部 {rows.length} 行
+                  </button>
+                </td>
+              </tr>
+            )}
+            {expanded && rows.length > PREVIEW_LIMIT && (
+              <tr>
+                <td colSpan={(rows[0]?.DataList?.length || 0) + 1} className="p-1 text-center bg-gray-50/10">
+                  <button
+                    onClick={(e) => { e.stopPropagation(); setExpanded(false); }}
+                    className="text-[10px] text-gray-400 hover:text-gray-600 font-bold py-1 px-3 rounded-md hover:bg-gray-100 transition-colors mx-auto"
+                  >
+                    收起（默认显示前 {PREVIEW_LIMIT} 行）
+                  </button>
                 </td>
               </tr>
             )}

@@ -48,7 +48,9 @@ export const TargetSlot = ({
       className={`w-full min-h-[80px] flex flex-col p-2 transition-all duration-200 rounded gap-2 ${
         isOver 
           ? "border-2 border-blue-400 bg-blue-50/50 shadow-[inset_0_0_0_1px_rgba(59,130,246,0.3)]" 
-          : "border border-dashed border-gray-200 bg-gray-50/30 hover:bg-gray-50/50"
+          : mappings.length === 0
+            ? "border border-dashed border-amber-200 bg-amber-50/30 hover:bg-amber-50/50"
+            : "border border-dashed border-gray-200 bg-gray-50/30 hover:bg-gray-50/50"
       }`}
     >
       <div className="flex items-center justify-between w-full">
