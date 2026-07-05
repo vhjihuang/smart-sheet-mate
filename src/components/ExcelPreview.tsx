@@ -1,6 +1,6 @@
-import { useState } from "react";
+import { useState, useMemo } from "react";
 import { FileSpreadsheet, ChevronDown } from "lucide-react";
-import type { ExcelRow, RowRole } from "@/types";
+import type { ColWidths, ExcelRow, MergeRange, RowRole } from "@/types";
 import { getColumnLabel } from "@/utils/excel";
 
 interface ExcelPreviewProps {
@@ -9,9 +9,75 @@ interface ExcelPreviewProps {
   headerRange?: { start: number; end: number } | null;
   dataRowStart?: number | null;
   rowRoles?: RowRole[];
+  /** 合并单元格范围列表，用于还原视觉布局 */
+  merges?: MergeRange[];
+  /** 列宽（像素，与 SheetJS !cols 对应）；0 表示未指定，由前端兜底 */
+  colWidths?: ColWidths;
   onRowClick?: (rowIndex: number) => void;
   activeSelectionLabel?: string | null;
   hintText?: string | null;
+}
+
+interface ResolvedCell {
+  /** 渲染方式：normal=普通单元格，origin=合并区左上角，covered=被合并覆盖（不渲染） */
+  kind: "normal" | "origin" | "covered";
+  colspan?: number;
+  rowspan?: number;
+  /** 点击该单元格时触发的行号（合并区统一指向 startRow） */
+  clickRow?: number;
+}
+
+/**
+ * 构建单元格渲染信息：根据 merges 计算 colspan/rowspan 与覆盖关系
+ * 复杂度 O(rows × merges × cols)，对预览规模（≤50 行 × ≤30 列 × ≤几十 merges）毫秒级
+ */
+function buildCellMatrix(
+  rowCount: number,
+  colCount: number,
+  merges: MergeRange[],
+): ResolvedCell[][] {
+  // 预处理：把 merges 按行索引分组，加速查询
+  const mergesByRow = new Map<number, MergeRange[]>();
+  for (const m of merges) {
+    for (let r = m.startRow; r <= m.endRow && r < rowCount; r++) {
+      if (!mergesByRow.has(r)) mergesByRow.set(r, []);
+      mergesByRow.set(r, mergesByRow.get(r)!.concat(m));
+    }
+  }
+
+  const matrix: ResolvedCell[][] = [];
+  for (let r = 0; r < rowCount; r++) {
+    const rowCells: ResolvedCell[] = [];
+    const rowMerges = mergesByRow.get(r) || [];
+    for (let c = 0; c < colCount; c++) {
+      const hit = rowMerges.find(
+        (m) =>
+          c >= m.startCol &&
+          c <= m.endCol &&
+          r >= m.startRow &&
+          r <= m.endRow,
+      );
+
+      if (!hit) {
+        rowCells.push({ kind: "normal" });
+        continue;
+      }
+
+      if (r === hit.startRow && c === hit.startCol) {
+        rowCells.push({
+          kind: "origin",
+          colspan: hit.endCol - hit.startCol + 1,
+          rowspan: hit.endRow - hit.startRow + 1,
+          clickRow: hit.startRow,
+        });
+      } else {
+        // 被合并覆盖，跳过渲染
+        rowCells.push({ kind: "covered" });
+      }
+    }
+    matrix.push(rowCells);
+  }
+  return matrix;
 }
 
 export const ExcelPreview = ({
@@ -20,16 +86,46 @@ export const ExcelPreview = ({
   headerRange = null,
   dataRowStart = null,
   rowRoles = [],
+  merges = [],
+  colWidths = [],
   onRowClick,
   activeSelectionLabel = null,
   hintText = null,
 }: ExcelPreviewProps) => {
-  if (!rows || rows.length === 0) return null;
-
   const isInteractive = typeof onRowClick === "function";
   const PREVIEW_LIMIT = 50;
   const [expanded, setExpanded] = useState(false);
-  const displayRows = expanded ? rows : rows.slice(0, PREVIEW_LIMIT);
+
+  // 列数：取所有行最大长度，避免短行丢列
+  const colCount = useMemo(
+    () => (rows || []).reduce((max, r) => Math.max(max, r.DataList?.length || 0), 0),
+    [rows],
+  );
+
+  const displayRows = useMemo(
+    () => (expanded ? rows : (rows || []).slice(0, PREVIEW_LIMIT)),
+    [rows, expanded],
+  );
+
+  // merges 按 displayRows 切片重算：endRow 不能超出实际显示行数，否则 rowspan 会越界
+  const effectiveMerges = useMemo(() => {
+    const limit = displayRows.length;
+    return merges
+      .filter((m) => m.startRow < limit)
+      .map((m) => ({
+        ...m,
+        endRow: Math.min(m.endRow, limit - 1),
+      }));
+  }, [merges, displayRows.length]);
+
+  // 预计算合并单元格矩阵（仅渲染所需范围）
+  const cellMatrix = useMemo(
+    () => buildCellMatrix(displayRows.length, colCount, effectiveMerges),
+    [displayRows.length, colCount, effectiveMerges],
+  );
+
+  if (!rows || rows.length === 0) return null;
+
   const getRoleBadge = (role?: RowRole) => {
     switch (role) {
       case "title":
@@ -87,14 +183,23 @@ export const ExcelPreview = ({
 
       {/* Scrollable Table */}
       <div className="max-h-48 overflow-auto scrollbar-thin scrollbar-thumb-gray-200 hover:scrollbar-thumb-gray-300">
-        <table className="w-full text-left border-collapse text-[10px]">
+        <table className="w-full table-fixed text-left border-collapse text-[10px]">
+          <colgroup>
+            <col className="w-[50px]" />
+            {Array.from({ length: colCount }).map((_, i) => {
+              const wpx = colWidths[i] || 0;
+              // 有原始列宽就用之；没有就给一个保守默认（120px）保证可读
+              const width = wpx > 0 ? `${wpx}px` : "120px";
+              return <col key={i} style={{ width }} />;
+            })}
+          </colgroup>
           <thead className="sticky top-0 bg-white/95 backdrop-blur-sm shadow-sm z-10">
             <tr>
-              <th className="p-1.5 border-b border-r border-gray-100 bg-gray-50/50 text-gray-400 w-10 text-center italic font-mono">#</th>
-              {rows[0]?.DataList?.map((_, i) => (
-                <th 
-                  key={i} 
-                  className="p-1.5 border-b border-gray-100 font-bold text-gray-400 bg-gray-50/30 min-w-[100px] uppercase tracking-tighter"
+              <th className="p-1.5 border-b border-r border-gray-100 bg-gray-50/50 text-gray-400 text-center italic font-mono">#</th>
+              {Array.from({ length: colCount }).map((_, i) => (
+                <th
+                  key={i}
+                  className="p-1.5 border-b border-gray-100 font-bold text-gray-400 bg-gray-50/30 uppercase tracking-tighter"
                 >
                   列 {getColumnLabel(i)}
                 </th>
@@ -102,51 +207,82 @@ export const ExcelPreview = ({
             </tr>
           </thead>
           <tbody className="divide-y divide-gray-50">
-            {displayRows.map((row, i) => (
-              <tr
-                key={i}
-                role={isInteractive ? "button" : undefined}
-                tabIndex={isInteractive ? 0 : undefined}
-                aria-label={isInteractive ? `${title}第 ${i + 1} 行` : undefined}
-                onClick={isInteractive ? () => onRowClick(i) : undefined}
-                onKeyDown={isInteractive ? (event) => {
-                  if (event.key === "Enter" || event.key === " ") {
-                    event.preventDefault();
-                    onRowClick(i);
-                  }
-                } : undefined}
-                className={`group transition-colors ${
-                  headerRange && i >= headerRange.start && i <= headerRange.end
-                    ? "bg-blue-50/80"
-                    : "hover:bg-blue-50/20"
-                } ${
-                  dataRowStart === i ? "border-t-2 border-emerald-300 bg-emerald-50/70" : ""
-                } ${getRowRoleClassName(rowRoles[i])} ${isInteractive ? "cursor-pointer" : ""}`}
-              >
-                <td className="p-1.5 border-r border-gray-50 bg-gray-50/20 text-gray-400 text-center font-mono font-bold group-hover:text-blue-500 transition-colors">
-                  <div className="flex flex-col items-center gap-1">
-                    <span>{i + 1}</span>
-                    {getRoleBadge(rowRoles[i]) && (
-                      <span className={`rounded px-1 py-0.5 text-[10px] font-black ${getRoleBadge(rowRoles[i])!.className}`}>
-                        {getRoleBadge(rowRoles[i])!.label}
-                      </span>
-                    )}
-                  </div>
-                </td>
-                {(row.DataList || []).map((cell, j) => (
-                  <td 
-                    key={j} 
-                    className="p-1.5 text-gray-600 whitespace-nowrap truncate max-w-[180px] font-medium" 
-                    title={cell}
-                  >
-                    {cell || <span className="text-gray-300 italic text-[9px]">null</span>}
+            {displayRows.map((row, i) => {
+              const rowDataList = row.DataList || [];
+              const resolvedRow = cellMatrix[i] || [];
+              // 行级点击：合并区起点行也响应；非起点行若整行被覆盖则不响应
+              const rowClickable = isInteractive;
+
+              return (
+                <tr
+                  key={i}
+                  role={rowClickable ? "button" : undefined}
+                  tabIndex={rowClickable ? 0 : undefined}
+                  aria-label={rowClickable ? `${title}第 ${i + 1} 行` : undefined}
+                  onClick={rowClickable ? () => onRowClick(i) : undefined}
+                  onKeyDown={rowClickable ? (event) => {
+                    if (event.key === "Enter" || event.key === " ") {
+                      event.preventDefault();
+                      onRowClick(i);
+                    }
+                  } : undefined}
+                  className={`group transition-colors ${
+                    headerRange && i >= headerRange.start && i <= headerRange.end
+                      ? "bg-blue-50/80"
+                      : "hover:bg-blue-50/20"
+                  } ${
+                    dataRowStart === i ? "border-t-2 border-emerald-300 bg-emerald-50/70" : ""
+                  } ${getRowRoleClassName(rowRoles[i])} ${rowClickable ? "cursor-pointer" : ""}`}
+                >
+                  <td className="p-1.5 border-r border-gray-50 bg-gray-50/20 text-gray-400 text-center font-mono font-bold group-hover:text-blue-500 transition-colors">
+                    <div className="flex flex-col items-center gap-1">
+                      <span>{i + 1}</span>
+                      {getRoleBadge(rowRoles[i]) && (
+                        <span className={`rounded px-1 py-0.5 text-[10px] font-black ${getRoleBadge(rowRoles[i])!.className}`}>
+                          {getRoleBadge(rowRoles[i])!.label}
+                        </span>
+                      )}
+                    </div>
                   </td>
-                ))}
-              </tr>
-            ))}
+                  {Array.from({ length: colCount }).map((_, j) => {
+                    const cellInfo = resolvedRow[j];
+                    if (!cellInfo || cellInfo.kind === "covered") {
+                      // 被合并覆盖，不渲染该 <td>（左上角 cell 会用 colSpan/rowSpan 占位）
+                      return null;
+                    }
+
+                    const cellValue = rowDataList[j] ?? "";
+                    const isOrigin = cellInfo.kind === "origin";
+                    // 合并区起点顶部对齐；所有单元格允许换行（避免长文本被截断）
+                    const cellClass = isOrigin
+                      ? "whitespace-normal break-words align-top"
+                      : "whitespace-normal break-words";
+                    // 表头行视觉强化：加粗居中
+                    const isHeaderRow = headerRange
+                      ? i >= headerRange.start && i <= headerRange.end
+                      : false;
+                    const headerClass = isHeaderRow
+                      ? "text-center font-bold text-gray-800"
+                      : "font-medium text-gray-600";
+
+                    return (
+                      <td
+                        key={j}
+                        colSpan={isOrigin ? cellInfo.colspan : undefined}
+                        rowSpan={isOrigin ? cellInfo.rowspan : undefined}
+                        className={`p-1.5 ${cellClass} ${headerClass} border-r border-gray-50`}
+                        title={cellValue}
+                      >
+                        {cellValue}
+                      </td>
+                    );
+                  })}
+                </tr>
+              );
+            })}
             {!expanded && rows.length > PREVIEW_LIMIT && (
               <tr>
-                <td colSpan={(rows[0]?.DataList?.length || 0) + 1} className="p-1 text-center bg-gray-50/10">
+                <td colSpan={colCount + 1} className="p-1 text-center bg-gray-50/10">
                   <button
                     onClick={(e) => { e.stopPropagation(); setExpanded(true); }}
                     className="text-[10px] text-blue-500 hover:text-blue-700 font-bold py-1 px-3 rounded-md hover:bg-blue-50 transition-colors flex items-center gap-1 mx-auto"
@@ -158,7 +294,7 @@ export const ExcelPreview = ({
             )}
             {expanded && rows.length > PREVIEW_LIMIT && (
               <tr>
-                <td colSpan={(rows[0]?.DataList?.length || 0) + 1} className="p-1 text-center bg-gray-50/10">
+                <td colSpan={colCount + 1} className="p-1 text-center bg-gray-50/10">
                   <button
                     onClick={(e) => { e.stopPropagation(); setExpanded(false); }}
                     className="text-[10px] text-gray-400 hover:text-gray-600 font-bold py-1 px-3 rounded-md hover:bg-gray-100 transition-colors mx-auto"

@@ -11,7 +11,7 @@ import {
   CollapsibleTrigger,
   CollapsibleContent,
 } from "@/components/ui/collapsible";
-import type { ExcelRow, RowRole } from "@/types";
+import type { ColWidths, ExcelRow, MergeRange, RowRole } from "@/types";
 
 interface ConfigPanelProps {
   isConfigCollapsed: boolean;
@@ -30,6 +30,8 @@ interface ConfigPanelProps {
   sourceRecommendationHints: string[];
   sourceRecommendationConfidence: "high" | "medium" | "low";
   sourceRowRoles: RowRole[];
+  sourceMerges: MergeRange[];
+  sourceColWidths: ColWidths;
   onImport: () => void;
   onLoadFile: () => void;
   onSheetChange: (index: number) => void;
@@ -44,6 +46,8 @@ interface ConfigPanelProps {
   currentTemplateSheetIndex: number;
   templateRows: ExcelRow[];
   templateRowRoles: RowRole[];
+  templateMerges: MergeRange[];
+  templateColWidths: ColWidths;
   isTemplateHeaderConfirmed: boolean;
   templateRecommendationHints: string[];
   templateRecommendationConfidence: "high" | "medium" | "low";
@@ -73,6 +77,8 @@ export const ConfigPanel = ({
   sourceRecommendationHints,
   sourceRecommendationConfidence,
   sourceRowRoles,
+  sourceMerges,
+  sourceColWidths,
   onImport,
   onLoadFile,
   onSheetChange,
@@ -86,6 +92,8 @@ export const ConfigPanel = ({
   currentTemplateSheetIndex,
   templateRows,
   templateRowRoles,
+  templateMerges,
+  templateColWidths,
   isTemplateHeaderConfirmed,
   templateRecommendationHints,
   templateRecommendationConfidence,
@@ -166,6 +174,8 @@ export const ConfigPanel = ({
                 recommendationHints={sourceRecommendationHints}
                 recommendationConfidence={sourceRecommendationConfidence}
                 rowRoles={sourceRowRoles}
+                merges={sourceMerges}
+                colWidths={sourceColWidths}
                 onImport={onImport}
                 onLoadFile={onLoadFile}
                 onSheetChange={onSheetChange}
@@ -194,6 +204,8 @@ export const ConfigPanel = ({
                 recommendationHints={templateRecommendationHints}
                 recommendationConfidence={templateRecommendationConfidence}
                 rowRoles={templateRowRoles}
+                merges={templateMerges}
+                colWidths={templateColWidths}
                 templateHeaderRowStart={templateHeaderRowStart}
                 templateHeaderRowEnd={templateHeaderRowEnd}
                 onUploadTemplate={onUploadTemplate}

@@ -1,15 +1,20 @@
 import { useMemo, useState } from "react";
-import { Upload, Check } from "lucide-react";
+import { Upload, Check, Settings2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { 
-  Select, 
-  SelectContent, 
-  SelectItem, 
-  SelectTrigger, 
-  SelectValue 
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue
 } from "@/components/ui/select";
+import {
+  Collapsible,
+  CollapsibleTrigger,
+  CollapsibleContent,
+} from "@/components/ui/collapsible";
 import { ExcelPreview } from "./ExcelPreview";
-import type { ExcelRow, RowRole } from "@/types";
+import type { ColWidths, ExcelRow, MergeRange, RowRole } from "@/types";
 
 interface SheetOption {
   SheetName: string;
@@ -28,6 +33,8 @@ interface SourceConfigBoxProps {
   isHeaderConfirmed: boolean;
   recommendationHints: string[];
   recommendationConfidence: "high" | "medium" | "low";
+  merges?: MergeRange[];
+  colWidths?: ColWidths;
   onImport: () => void;
   onLoadFile: () => void;
   onSheetChange: (index: number) => void;
@@ -54,6 +61,8 @@ export const SourceConfigBox = ({
   isHeaderConfirmed,
   recommendationHints,
   recommendationConfidence,
+  merges,
+  colWidths,
   onImport,
   onLoadFile,
   onSheetChange,
@@ -65,6 +74,8 @@ export const SourceConfigBox = ({
   onSkipHeader
 }: SourceConfigBoxProps) => {
   const [adjustMode, setAdjustMode] = useState<SourceAdjustMode>(null);
+  // 高级调整默认折叠，避免初始挂载时 confidence 仍是 "low" 导致误展开
+  const [showAdvancedAdjust, setShowAdvancedAdjust] = useState(false);
   const activeAdjustMode = isHeaderConfirmed || rows.length === 0 ? null : adjustMode;
 
   const selectionLabel = useMemo(() => {
@@ -169,6 +180,8 @@ export const SourceConfigBox = ({
             headerRange={{ start: headerRowStart, end: headerRowEnd }}
             dataRowStart={dataRowStart}
             rowRoles={rowRoles}
+            merges={merges}
+            colWidths={colWidths}
             onRowClick={handlePreviewRowClick}
             activeSelectionLabel={selectionLabel}
             hintText={
@@ -185,15 +198,15 @@ export const SourceConfigBox = ({
               </div>
               <div className="space-y-2 min-w-0">
                 <div className="flex items-center gap-2 flex-wrap">
-                  <span className="text-[10px] text-gray-400 font-bold uppercase tracking-tighter">识别结果</span>
-                  <span className="text-[10px] rounded-full bg-blue-50 px-2 py-0.5 font-black text-blue-700">
+                  <span className="text-xs text-gray-400 font-bold uppercase tracking-tighter">识别结果</span>
+                  <span className="text-xs rounded-full bg-blue-50 px-2 py-0.5 font-black text-blue-700">
                     表头：{headerSummary}
                   </span>
-                  <span className="text-[10px] rounded-full bg-emerald-50 px-2 py-0.5 font-black text-emerald-700">
+                  <span className="text-xs rounded-full bg-emerald-50 px-2 py-0.5 font-black text-emerald-700">
                     数据：{dataSummary}
                   </span>
                   {recommendationConfidence === "low" && (
-                    <span className="text-[10px] rounded-full bg-amber-50 px-2 py-0.5 font-black text-amber-700">
+                    <span className="text-xs rounded-full bg-amber-50 px-2 py-0.5 font-black text-amber-700">
                       低置信度
                     </span>
                   )}
@@ -201,54 +214,76 @@ export const SourceConfigBox = ({
 
                 {recommendationHints.length > 0 && (
                   <div className="space-y-1">
-                    {recommendationHints.map((hint) => (
-                      <p key={hint} className="text-[10px] text-gray-500 leading-relaxed">
+                    {recommendationHints.slice(0, 3).map((hint) => (
+                      <p key={hint} className="text-xs text-gray-500 leading-relaxed">
                         {hint}
                       </p>
                     ))}
+                    {recommendationHints.length > 3 && (
+                      <p className="text-xs text-gray-400 italic">
+                        还有 {recommendationHints.length - 3} 条提示，请使用"高级调整"查看
+                      </p>
+                    )}
                   </div>
                 )}
 
-                <div className="flex flex-wrap gap-1.5">
-                  <Button
-                    type="button"
-                    variant={activeAdjustMode === "header-start" ? "default" : "outline"}
-                    size="sm"
-                    className="h-7 text-xs px-2"
-                    onClick={() => setAdjustMode(activeAdjustMode === "header-start" ? null : "header-start")}
-                  >
-                    调整表头起点
-                  </Button>
-                  <Button
-                    type="button"
-                    variant={activeAdjustMode === "header-end" ? "default" : "outline"}
-                    size="sm"
-                    className="h-7 text-xs px-2"
-                    onClick={() => setAdjustMode(activeAdjustMode === "header-end" ? null : "header-end")}
-                  >
-                    调整表头终点
-                  </Button>
-                  <Button
-                    type="button"
-                    variant={activeAdjustMode === "data-start" ? "default" : "outline"}
-                    size="sm"
-                    className="h-7 text-xs px-2"
-                    onClick={() => setAdjustMode(activeAdjustMode === "data-start" ? null : "data-start")}
-                  >
-                    调整数据起始
-                  </Button>
-                  {activeAdjustMode && (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      className="h-7 text-xs px-2 text-gray-500"
-                      onClick={() => setAdjustMode(null)}
-                    >
-                      结束微调
-                    </Button>
-                  )}
-                </div>
+                <Collapsible open={showAdvancedAdjust} onOpenChange={setShowAdvancedAdjust}>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <CollapsibleTrigger asChild>
+                      <Button
+                        type="button"
+                        variant={showAdvancedAdjust ? "default" : "outline"}
+                        size="sm"
+                        className="h-7 text-xs px-2"
+                      >
+                        <Settings2 size={12} className="mr-1" />
+                        {showAdvancedAdjust ? "收起高级调整" : "高级调整"}
+                      </Button>
+                    </CollapsibleTrigger>
+                    {activeAdjustMode && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="h-7 text-xs px-2 text-gray-500"
+                        onClick={() => setAdjustMode(null)}
+                      >
+                        结束微调
+                      </Button>
+                    )}
+                  </div>
+                  <CollapsibleContent>
+                    <div className="flex flex-wrap gap-1.5 pt-1.5">
+                      <Button
+                        type="button"
+                        variant={activeAdjustMode === "header-start" ? "default" : "outline"}
+                        size="sm"
+                        className="h-7 text-xs px-2"
+                        onClick={() => setAdjustMode(activeAdjustMode === "header-start" ? null : "header-start")}
+                      >
+                        调整表头起点
+                      </Button>
+                      <Button
+                        type="button"
+                        variant={activeAdjustMode === "header-end" ? "default" : "outline"}
+                        size="sm"
+                        className="h-7 text-xs px-2"
+                        onClick={() => setAdjustMode(activeAdjustMode === "header-end" ? null : "header-end")}
+                      >
+                        调整表头终点
+                      </Button>
+                      <Button
+                        type="button"
+                        variant={activeAdjustMode === "data-start" ? "default" : "outline"}
+                        size="sm"
+                        className="h-7 text-xs px-2"
+                        onClick={() => setAdjustMode(activeAdjustMode === "data-start" ? null : "data-start")}
+                      >
+                        调整数据起始
+                      </Button>
+                    </div>
+                  </CollapsibleContent>
+                </Collapsible>
               </div>
             </div>
             

@@ -42,6 +42,8 @@ function App() {
     currentSheetIndex,
     rows,
     sourceRowRoles,
+    sourceMerges,
+    sourceColWidths,
     headerRowStart, setHeaderRowStart,
     headerRowEnd, setHeaderRowEnd,
     dataRowStart, setDataRowStart,
@@ -52,6 +54,8 @@ function App() {
     currentTemplateSheetIndex,
     templateRows,
     templateRowRoles,
+    templateMerges,
+    templateColWidths,
     isTemplateHeaderConfirmed,
     templateRecommendationHints,
     templateRecommendationConfidence,
@@ -173,6 +177,8 @@ function App() {
             sourceRecommendationHints={sourceRecommendationHints}
             sourceRecommendationConfidence={sourceRecommendationConfidence}
             sourceRowRoles={sourceRowRoles}
+            sourceMerges={sourceMerges}
+            sourceColWidths={sourceColWidths}
             onImport={handleImport}
             onLoadFile={handleLoadFile}
             onSheetChange={handleSheetChange}
@@ -186,6 +192,8 @@ function App() {
             currentTemplateSheetIndex={currentTemplateSheetIndex}
             templateRows={templateRows}
             templateRowRoles={templateRowRoles}
+            templateMerges={templateMerges}
+            templateColWidths={templateColWidths}
             isTemplateHeaderConfirmed={isTemplateHeaderConfirmed}
             templateRecommendationHints={templateRecommendationHints}
             templateRecommendationConfidence={templateRecommendationConfidence}
