@@ -2,6 +2,7 @@ import { useState, useMemo, useRef } from "react";
 import {
   Download,
   Layers,
+  AlertTriangle,
   ShieldCheck,
   Columns,
   Search,
@@ -141,7 +142,7 @@ function App() {
 
       {error && (
         <div className="mx-6 mt-4 p-3 bg-red-50 border border-red-200 rounded-lg text-red-600 text-xs shadow-sm flex items-center gap-2">
-          <ShieldCheck size={14} />
+          <AlertTriangle size={14} />
           {error}
         </div>
       )}
@@ -283,9 +284,15 @@ function App() {
                     <div className="w-16 h-16 rounded-full bg-gray-50 border-2 border-dashed border-gray-200 flex items-center justify-center">
                       <Columns size={24} className="text-gray-300" />
                     </div>
-                    <div className="text-center">
-                      <p className="text-sm font-bold text-gray-500 mb-1">等待模板数据</p>
-                      <p className="text-xs">请在上方区域配置并确认【目标模板表头】</p>
+                    <div className="text-center max-w-xs">
+                      <p className="text-sm font-bold text-gray-500 mb-1">
+                        {filePath && !templatePath ? "请上传目标模板文件" : "等待模板数据"}
+                      </p>
+                      <p className="text-xs">
+                        {filePath && !templatePath
+                          ? "源文件已就绪，接下来请在上方【目标模板】区域上传模板并确认表头"
+                          : "请在上方区域配置并确认【目标模板表头】"}
+                      </p>
                     </div>
                   </div>
                 ) : (
@@ -333,7 +340,7 @@ function App() {
           variant="ghost"
           size="sm"
           onClick={resetTour}
-          className="fixed bottom-5 left-5 h-10 w-10 p-0 rounded-full bg-white/90 backdrop-blur-sm border border-gray-200 shadow-lg text-gray-400 hover:text-indigo-600 hover:bg-indigo-50 hover:shadow-xl transition-all duration-200 z-50"
+          className="fixed bottom-14 left-5 h-10 w-10 p-0 rounded-full bg-white/90 backdrop-blur-sm border border-gray-200 shadow-lg text-gray-400 hover:text-indigo-600 hover:bg-indigo-50 hover:shadow-xl transition-all duration-200 z-50"
           title="使用帮助"
         >
           <HelpCircle size={18} />
