@@ -26,5 +26,11 @@ build
 *.sln
 *.sw?
 
+# Excel data files
+*.xlsx
+*.xls
+*.xlsm
+*.csv
+
 # Trae
 .trae
