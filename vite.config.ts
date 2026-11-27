@@ -11,8 +11,22 @@ export default defineConfig({
     globals: true,
     environment: 'jsdom',
     setupFiles: ['./src/test/setup.ts'],
-    include: ['src/**/*.{test,spec}.{ts,tsx}', 'shared/**/*.{test,spec}.{ts,tsx}'],
+    include: [
+      'src/**/*.{test,spec}.{ts,tsx}',
+      'shared/**/*.{test,spec}.{ts,tsx}',
+      'electron/**/*.{test,spec}.{ts,tsx}',
+      'skills/**/*.{test,spec}.{ts,tsx}',
+    ],
     css: false,
+    coverage: {
+      provider: 'v8',
+      thresholds: {
+        statements: 80,
+        branches: 63,
+        functions: 84,
+        lines: 83,
+      },
+    },
   },
   build: {
     outDir: 'dist',
@@ -27,16 +41,6 @@ export default defineConfig({
               name: 'excel-libs',
               test: /node_modules[/](xlsx)/,
               priority: 30
-            },
-            {
-              name: 'dnd-libs',
-              test: /node_modules[/](@dnd-kit)/,
-              priority: 20
-            },
-            {
-              name: 'radix-libs',
-              test: /node_modules[/](@radix-ui)/,
-              priority: 15
             },
             {
               name: 'vendor',

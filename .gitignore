@@ -32,5 +32,14 @@ build
 *.xlsm
 *.csv
 
+# Versioned template corpus contains anonymized fixtures only.
+!fixtures/template-corpus/**/*.xls
+!fixtures/template-corpus/**/*.xlsx
+
+# Local audit, coverage and generated report artifacts
+.audit/
+coverage/
+.trae-html-share-packages/
+
 # Trae
 .trae
