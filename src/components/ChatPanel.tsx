@@ -1,10 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Check, Eye, FileSpreadsheet, Loader2, MessageSquare, Send, Settings, Users, Wrench, X, XCircle } from "lucide-react";
+import { Check, Copy, Eye, FileSpreadsheet, Loader2, MessageSquare, RefreshCw, Send, Settings, Square, Users, Wrench, X, XCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { ExportPlanDialog } from "@/components/ExportPlanDialog";
+import { PageHeader } from "@/components/PageHeader";
 import { SheetPreviewDialog } from "@/components/SheetPreviewDialog";
 import { showToast } from "@/utils/toast";
+import { baseName } from "@/utils/format";
+import { taskStatusMeta } from "@/utils/taskStatus";
 import type { SheetPreviewSnapshot } from "../../shared/sheetPreview";
 import type {
   ExportMapping,
@@ -51,22 +55,6 @@ const TOOL_LABELS: Record<string, string> = {
   preview_student_match: "预览学生匹配",
 };
 
-const TASK_STATUS_LABELS: Record<string, string> = {
-  CREATED: "已创建",
-  FILES_SELECTED: "已选文件",
-  ANALYZING: "分析中",
-  PLANNING: "生成计划",
-  EXECUTING: "执行中",
-  VERIFYING: "校验中",
-  WAITING_FOR_USER: "等待你处理",
-  READY_FOR_REVIEW: "计划待确认",
-  WAITING_FOR_EXPORT: "待导出",
-  EXPORTED: "已导出",
-  FAILED: "失败",
-  CANCELLED: "已取消",
-  INTERRUPTED: "已中断",
-};
-
 const toMatchRequest = (raw: unknown): MatchWorkbenchRequest | null => {
   if (!raw || typeof raw !== "object") return null;
   const value = raw as Record<string, unknown>;
@@ -108,7 +96,7 @@ const readToolPayload = (output: unknown): Record<string, unknown> | null => {
 };
 
 /** 只显示文件名，完整路径放在 title 里 */
-const fileName = (value: string) => value.split(/[\\/]/).pop() || value;
+const fileName = baseName;
 
 interface ToolSummary {
   text: string;
@@ -253,7 +241,7 @@ interface FilePickerProps {
 
 const FilePicker = ({ label, path, loading, onPick, onClear }: FilePickerProps) => (
   <div className="flex items-center gap-1.5 rounded-full border border-gray-200 bg-white px-2.5 py-1 text-xs">
-    <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600" />
+    <FileSpreadsheet className="h-3.5 w-3.5 text-success" />
     <span className="font-medium text-gray-700">{label}</span>
     <span
       className={`max-w-[200px] truncate ${path ? "text-gray-600" : "text-gray-400"}`}
@@ -265,7 +253,7 @@ const FilePicker = ({ label, path, loading, onPick, onClear }: FilePickerProps) 
       type="button"
       onClick={onPick}
       disabled={loading}
-      className="rounded px-1 text-blue-600 hover:bg-blue-50 disabled:text-gray-300"
+      className="rounded px-1 font-medium text-action hover:bg-action-muted disabled:text-gray-300"
     >
       {path ? "更换" : "选择"}
     </button>
@@ -286,13 +274,15 @@ interface ChatPanelProps {
   initialTaskId?: string | null;
   onTaskReady?: (taskId: string) => void;
   onTaskCleared?: () => void;
-  onOpenMatch?: (request: MatchWorkbenchRequest) => void;
+  onTaskChanged?: () => void;
+  onOpenMatch?: (request: MatchWorkbenchRequest, taskId: string | null) => void;
 }
 
 export function ChatPanel({
   initialTaskId = null,
   onTaskReady,
   onTaskCleared,
+  onTaskChanged,
   onOpenMatch,
 }: ChatPanelProps = {}) {
   const [showSettings, setShowSettings] = useState(false);
@@ -332,6 +322,15 @@ export function ChatPanel({
   const streamIdRef = useRef<string | null>(null);
   // 只有“打开已存在任务”才需要回填历史；运行中新建的任务已有实时消息
   const initialTaskAtMount = useRef<string | null>(initialTaskId);
+  // 消息区自动滚底：用户手动往上翻时不打扰
+  const scrollRef = useRef<HTMLElement>(null);
+  const stickToBottomRef = useRef(true);
+  const [resetOpen, setResetOpen] = useState(false);
+
+  useEffect(() => {
+    const element = scrollRef.current;
+    if (element && stickToBottomRef.current) element.scrollTop = element.scrollHeight;
+  }, [items, busy]);
 
   const loadConfig = useCallback(async () => {
     const api = window.electronAPI;
@@ -351,7 +350,9 @@ export function ChatPanel({
     if (!taskId) return;
     const task = (await window.electronAPI?.Task_Get?.({ taskId })) as { status?: string } | undefined;
     if (task?.status) setTaskStatus(task.status);
-  }, []);
+    // 轮次结束后状态可能已变，通知外壳重取任务，否则左侧栏角标会停在旧状态
+    onTaskChanged?.();
+  }, [onTaskChanged]);
 
   const loadTaskInfo = useCallback(async (taskId: string) => {
     const task = (await window.electronAPI?.Task_Get?.({ taskId })) as {
@@ -499,6 +500,8 @@ export function ChatPanel({
       }
       case "error": {
         setItems((prev) => [...prev, { id: createId(), kind: "error", text: event.message }]);
+        // 主进程不保证 error 后一定补发 done，这里主动解除发送中状态
+        setBusy(false);
         break;
       }
       case "done": {
@@ -558,8 +561,7 @@ export function ChatPanel({
     }
   };
 
-  const handleSend = async () => {
-    const text = input.trim();
+  const sendText = async (text: string, appendUser = true) => {
     if (!text || busy) return;
     // 没配置 Key 就不要再发一轮必然失败的请求，直接引导去设置
     if (config && !config.hasApiKey) {
@@ -572,12 +574,14 @@ export function ChatPanel({
     const fileContext = files.length > 0
       ? `【当前文件】\n源文件：${sourceFile ?? "未选择"}\n模板文件：${templateFile ?? "未选择"}\n\n`
       : "";
-    setItems((prev) => [...prev, { id: createId(), kind: "user", text, files }]);
-    setInput("");
+    if (appendUser) {
+      setItems((prev) => [...prev, { id: createId(), kind: "user", text, files }]);
+    }
     setBusy(true);
     // 开始对话后收起模型设置，避免遮住对话区
     setShowSettings(false);
     streamIdRef.current = null;
+    stickToBottomRef.current = true;
     try {
       const result = (await window.electronAPI?.Chat_Send?.({
         sessionId: sessionId.current,
@@ -597,6 +601,39 @@ export function ChatPanel({
     } catch (error) {
       showToast("error", `发送失败：${error instanceof Error ? error.message : String(error)}`);
       setBusy(false);
+    }
+  };
+
+  const handleSend = async () => {
+    const text = input.trim();
+    if (!text || busy) return;
+    setInput("");
+    await sendText(text);
+  };
+
+  /** 停止本轮生成；主进程会中断流并在结束时补发 done */
+  const handleStop = async () => {
+    try {
+      await window.electronAPI?.Chat_Cancel?.({ sessionId: sessionId.current });
+    } catch {
+      // 取消失败时保持原状，等本轮自然结束
+    }
+  };
+
+  /** 失败重试：撤掉错误气泡，把最后一条用户消息重新发一次 */
+  const handleRetry = async (errorId: string) => {
+    const lastUser = [...items].reverse().find((item) => item.kind === "user");
+    if (!lastUser || lastUser.kind !== "user" || busy) return;
+    setItems((prev) => prev.filter((item) => item.id !== errorId));
+    await sendText(lastUser.text, false);
+  };
+
+  const copyToolDetail = async (item: ChatItem & { kind: "tool" }) => {
+    try {
+      await navigator.clipboard.writeText(JSON.stringify({ input: item.input, output: item.output }, null, 2));
+      showToast("success", "已复制工具详情");
+    } catch {
+      showToast("error", "复制失败，请手动选择文本");
     }
   };
 
@@ -713,60 +750,66 @@ export function ChatPanel({
     }
   }, []);
 
+  const taskStatusLabel = taskStatusMeta(taskStatus);
+
   return (
     <div className="flex h-full w-full flex-col bg-gray-50">
-      <header className="flex items-center justify-between border-b border-gray-200 bg-white px-6 py-3">
-        <div className="flex items-center gap-3">
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gray-900">
+      <PageHeader
+        leading={(
+          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-action">
             <MessageSquare className="h-4 w-4 text-white" />
           </div>
-          <div>
-            <p className="text-sm font-semibold text-gray-800">智能表格助手</p>
-            <p className="text-[11px] text-gray-400">描述需求，AI 生成填入计划，你确认后导出</p>
-          </div>
-          {config && (
-            <span className="rounded bg-gray-100 px-2 py-0.5 text-xs text-gray-500">
-              {config.model || "未选择模型"}
-            </span>
-          )}
-          {taskStatus && (
-            <span className="rounded bg-emerald-50 px-2 py-0.5 text-xs text-emerald-700">
-              {TASK_STATUS_LABELS[taskStatus] ?? taskStatus}
-            </span>
-          )}
-        </div>
-        <div className="flex items-center gap-1">
-          {currentTaskId && (
+        )}
+        title="智能表格助手"
+        description="描述需求，AI 生成填入计划，你确认后导出"
+        meta={(
+          <>
+            {config && (
+              <span className="rounded bg-gray-100 px-2 py-0.5 text-xs text-gray-500">
+                {config.model || "未选择模型"}
+              </span>
+            )}
+            {taskStatus && (
+              <span className={`rounded px-2 py-0.5 text-xs ${taskStatusLabel.className}`}>
+                {taskStatusLabel.label}
+              </span>
+            )}
+          </>
+        )}
+        actions={(
+          <>
+            {currentTaskId && (
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-8 gap-1"
+                onClick={() => void handlePreviewResult()}
+                aria-label="预览填入结果"
+              >
+                <Eye className="h-4 w-4" />
+                预览结果
+              </Button>
+            )}
             <Button
-              variant="outline"
+              variant="ghost"
               size="sm"
-              className="h-8 gap-1"
-              onClick={() => void handlePreviewResult()}
-              aria-label="预览填入结果"
+              onClick={() => {
+                setShowSettings((v) => !v);
+                if (!config) void loadConfig();
+              }}
+              aria-label="模型设置"
             >
-              <Eye className="h-4 w-4" />
-              预览结果
+              <Settings className="h-4 w-4" />
             </Button>
-          )}
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => {
-              setShowSettings((v) => !v);
-              if (!config) void loadConfig();
-            }}
-            aria-label="模型设置"
-          >
-            <Settings className="h-4 w-4" />
-          </Button>
-          <Button variant="ghost" size="sm" onClick={handleReset} aria-label="清空对话">
-            <XCircle className="h-4 w-4" />
-          </Button>
-        </div>
-      </header>
+            <Button variant="ghost" size="sm" onClick={() => setResetOpen(true)} aria-label="清空对话">
+              <XCircle className="h-4 w-4" />
+            </Button>
+          </>
+        )}
+      />
 
       {planRestored && plan && (
-        <div className="flex flex-wrap items-center gap-2 border-b border-blue-200 bg-blue-50 px-6 py-2 text-xs text-blue-800">
+        <div className="flex flex-wrap items-center gap-2 border-b border-info/30 bg-info-muted px-6 py-2 text-xs text-info">
           <FileSpreadsheet className="h-3.5 w-3.5" />
           <span>已恢复上次生成的填入计划；如果工作副本已改动，导出前会重新校验</span>
           <Button size="xs" className="ml-auto" onClick={() => setPlanOpen(true)}>
@@ -776,7 +819,7 @@ export function ChatPanel({
       )}
 
       {matchSummary && matchRequest && (
-        <div className="flex flex-wrap items-center gap-2 border-b border-amber-200 bg-amber-50 px-6 py-2 text-xs text-amber-800">
+        <div className="flex flex-wrap items-center gap-2 border-b border-warning/30 bg-warning-muted px-6 py-2 text-xs text-warning">
           <Users className="h-3.5 w-3.5" />
           <span>
             {matchSummary.ambiguousCount === 0
@@ -802,7 +845,7 @@ export function ChatPanel({
               mappings: matchRequest.mappings?.length
                 ? matchRequest.mappings
                 : exportRequest?.mappings,
-            })}
+            }, currentTaskId)}
           >
             处理匹配
           </Button>
@@ -875,7 +918,14 @@ export function ChatPanel({
         </section>
       )}
 
-      <main className="flex-1 overflow-y-auto">
+      <main
+        ref={scrollRef}
+        className="flex-1 overflow-y-auto"
+        onScroll={(event) => {
+          const element = event.currentTarget;
+          stickToBottomRef.current = element.scrollHeight - element.scrollTop - element.clientHeight < 80;
+        }}
+      >
         <div className="mx-auto flex w-full max-w-3xl flex-col gap-3 px-6 py-6">
           {items.length === 0 && (
             <div className="pt-16 text-center">
@@ -898,7 +948,7 @@ export function ChatPanel({
                   {item.files && item.files.length > 0 && (
                     <div className="mt-1.5 flex flex-wrap gap-1">
                       {item.files.map((file) => (
-                        <span key={file} className="rounded bg-white/10 px-1.5 py-0.5 text-[10px] text-gray-300">
+                        <span key={file} className="rounded bg-white/10 px-1.5 py-0.5 text-[11px] text-gray-300">
                           {fileName(file)}
                         </span>
                       ))}
@@ -920,37 +970,73 @@ export function ChatPanel({
             if (item.kind === "tool") {
               const summary = item.running ? null : summarizeTool(item.toolName, item.output);
               const failed = summary?.failed ?? false;
+              const label = TOOL_LABELS[item.toolName] ?? item.toolName;
               return (
                 <div
                   key={item.id}
-                  className={`mr-12 rounded-xl border px-3 py-2 ${failed ? "border-red-200 bg-red-50" : "border-gray-200 bg-white"}`}
+                  className={`mr-12 rounded-xl border px-3 py-2 ${failed ? "border-danger/30 bg-danger-muted" : "border-gray-200 bg-white"}`}
                 >
-                  <div className={`flex items-center gap-2 text-xs font-medium ${failed ? "text-red-700" : "text-gray-700"}`}>
-                    <Wrench className={`h-3.5 w-3.5 ${failed ? "text-red-500" : "text-gray-500"}`} />
-                    {TOOL_LABELS[item.toolName] ?? item.toolName}
+                  <div className={`flex items-center gap-2 text-xs font-medium ${failed ? "text-danger" : "text-gray-700"}`}>
+                    <Wrench className={`h-3.5 w-3.5 ${failed ? "text-danger" : "text-gray-500"}`} />
+                    {label}
                     {item.running && <Loader2 className="h-3 w-3 animate-spin text-gray-400" />}
                     {!item.running && (failed
-                      ? <XCircle className="h-3 w-3 text-red-500" />
-                      : <Check className="h-3 w-3 text-emerald-500" />)}
+                      ? <XCircle className="h-3 w-3 text-danger" />
+                      : <Check className="h-3 w-3 text-success" />)}
+                    {!item.running && (
+                      <button
+                        type="button"
+                        aria-label={`复制${label}详情`}
+                        title="复制参数与结果"
+                        onClick={() => void copyToolDetail(item)}
+                        className="ml-auto rounded p-0.5 text-gray-400 hover:bg-gray-100 hover:text-gray-600"
+                      >
+                        <Copy className="h-3 w-3" />
+                      </button>
+                    )}
                   </div>
                   {item.running && <p className="mt-1 text-xs text-gray-400">执行中…</p>}
                   {!item.running && summary?.text && (
-                    <p className={`mt-1 text-xs ${failed ? "text-red-700" : "text-gray-600"}`}>{summary.text}</p>
+                    <p className={`mt-1 text-xs ${failed ? "text-danger" : "text-gray-600"}`}>{summary.text}</p>
                   )}
-                  <details className="mt-1">
-                    <summary className="cursor-pointer list-none text-[11px] text-gray-400 hover:text-gray-600 [&::-webkit-details-marker]:hidden">
-                      参数详情
-                    </summary>
-                    <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap break-all rounded bg-gray-50 p-2 text-[11px] text-gray-500">
-                      {JSON.stringify(item.input, null, 2)}
-                    </pre>
-                  </details>
+                  <div className="mt-1 flex flex-wrap gap-x-3">
+                    <details>
+                      <summary className="cursor-pointer list-none text-xs text-gray-400 hover:text-gray-600 [&::-webkit-details-marker]:hidden">
+                        参数详情
+                      </summary>
+                      <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap break-all rounded bg-gray-50 p-2 text-xs text-gray-500">
+                        {JSON.stringify(item.input, null, 2)}
+                      </pre>
+                    </details>
+                    {!item.running && item.output !== undefined && (
+                      <details>
+                        <summary className="cursor-pointer list-none text-xs text-gray-400 hover:text-gray-600 [&::-webkit-details-marker]:hidden">
+                          结果详情
+                        </summary>
+                        <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap break-all rounded bg-gray-50 p-2 text-xs text-gray-500">
+                          {JSON.stringify(item.output, null, 2)}
+                        </pre>
+                      </details>
+                    )}
+                  </div>
                 </div>
               );
             }
             return (
-              <div key={item.id} className="mr-12 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
-                {item.text}
+              <div key={item.id} className="mr-12 rounded-xl border border-danger/30 bg-danger-muted px-3 py-2 text-xs text-danger">
+                <div className="flex items-start gap-2">
+                  <span className="min-w-0 flex-1 whitespace-pre-wrap">{item.text}</span>
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    className="shrink-0"
+                    disabled={busy}
+                    onClick={() => void handleRetry(item.id)}
+                  >
+                    <RefreshCw className="h-3 w-3" />
+                    重试
+                  </Button>
+                </div>
               </div>
             );
           })}
@@ -989,12 +1075,32 @@ export function ChatPanel({
               placeholder="描述要做的事，Enter 发送，Shift+Enter 换行"
               className="flex-1 resize-none rounded-xl border border-gray-200 px-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-gray-300"
             />
-            <Button size="sm" disabled={busy || input.trim() === ""} onClick={() => void handleSend()}>
-              {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
-            </Button>
+            {busy ? (
+              <Button size="sm" variant="outline" onClick={() => void handleStop()} aria-label="停止生成">
+                <Square className="h-3.5 w-3.5" />
+                停止
+              </Button>
+            ) : (
+              <Button size="sm" disabled={input.trim() === ""} onClick={() => void handleSend()} aria-label="发送">
+                <Send className="h-4 w-4" />
+              </Button>
+            )}
           </div>
         </div>
       </footer>
+
+      <ConfirmDialog
+        open={resetOpen}
+        title="清空当前对话？"
+        description="对话记录、生成的计划和匹配摘要都会被清除，已选文件会保留。"
+        confirmText="清空"
+        destructive
+        onConfirm={() => {
+          setResetOpen(false);
+          void handleReset();
+        }}
+        onClose={() => setResetOpen(false)}
+      />
 
       <ExportPlanDialog
         open={planOpen}

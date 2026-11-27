@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { AlertTriangle, ArrowLeft, Check, Download, Eye, Loader2, Pencil, RotateCcw, Users, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { SheetPreviewDialog } from "@/components/SheetPreviewDialog";
+import { formatBackup } from "@/utils/format";
 import type { SheetPreviewSnapshot } from "../../shared/sheetPreview";
 import type {
   MatchApplyResult,
@@ -44,10 +46,10 @@ const STATUS_LABELS: Record<string, string> = {
 };
 
 const STATUS_STYLES: Record<string, string> = {
-  matched: "bg-emerald-50 text-emerald-700",
-  ambiguous: "bg-amber-50 text-amber-700",
+  matched: "bg-success-muted text-success",
+  ambiguous: "bg-warning-muted text-warning",
   missing: "bg-gray-100 text-gray-600",
-  conflict: "bg-red-50 text-red-700",
+  conflict: "bg-danger-muted text-danger",
 };
 
 const ACTION_LABELS: Record<MatchResolutionAction, string> = {
@@ -72,16 +74,6 @@ const reasonLabel = (reason: string): string => {
   const base = REASON_LABELS[code] ?? code;
   const column = rest.join(":").trim();
   return code === "TARGET_VALUE_CONFLICT" && column ? `${base}（${column}）` : base;
-};
-
-const formatBackupLabel = (backup: WorkingCopyBackup): string => {
-  const time = new Date(backup.createdAt).toLocaleString("zh-CN", {
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-  return `${time} · ${backup.kind === "apply" ? "应用前" : "恢复前"}`;
 };
 
 const statusPriority: Record<string, number> = {
@@ -129,6 +121,9 @@ export const MatchCorrectionPage = ({
   const [notice, setNotice] = useState<string | null>(null);
   const [backups, setBackups] = useState<WorkingCopyBackup[]>([]);
   const [selectedBackup, setSelectedBackup] = useState("");
+  // 恢复备份前用统一确认弹窗，避免原生 confirm 打断页面风格
+  const [restoreOpen, setRestoreOpen] = useState(false);
+  const [restoreTarget, setRestoreTarget] = useState<string | null>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [previewLoading, setPreviewLoading] = useState(false);
   const [previewSnapshot, setPreviewSnapshot] = useState<SheetPreviewSnapshot | null>(null);
@@ -467,7 +462,6 @@ export const MatchCorrectionPage = ({
       setError("没有可恢复的备份");
       return;
     }
-    if (!window.confirm("恢复备份会覆盖当前工作副本。继续？")) return;
     setRestoring(true);
     setError(null);
     setNotice(null);
@@ -506,17 +500,17 @@ export const MatchCorrectionPage = ({
         ? "flex h-full w-full flex-col overflow-hidden bg-white"
         : "mx-auto mt-6 flex h-[calc(100vh-3rem)] w-[min(1100px,calc(100vw-3rem))] flex-col overflow-hidden rounded-2xl bg-white shadow-2xl"}
       >
-        <header className="flex items-center gap-3 border-b px-5 py-4">
+        <header className="flex items-center gap-3 border-b border-gray-200 px-6 py-4">
           {pageMode && (
             <Button size="icon-sm" variant="ghost" onClick={onClose} aria-label="返回">
               <ArrowLeft className="h-4 w-4" />
             </Button>
           )}
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-100 text-amber-700">
+          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-warning-muted text-warning">
             <Users className="h-4 w-4" />
           </div>
           <div className="min-w-0 flex-1">
-            <h2 className="text-sm font-semibold text-gray-900">核对学生匹配</h2>
+            <h2 className="truncate text-base font-semibold text-gray-900">核对学生匹配</h2>
             <p className="truncate text-xs text-gray-500">
               任务 {taskId ? taskId.slice(0, 8) : "未创建"} · 待处理 {pendingRows.length} 行 · 已处理 {doneCount} 行
             </p>
@@ -559,7 +553,7 @@ export const MatchCorrectionPage = ({
             >
               {backups.map((backup) => (
                 <option key={backup.path} value={backup.path}>
-                  {formatBackupLabel(backup)}
+                  {formatBackup(backup)}
                 </option>
               ))}
             </select>
@@ -567,7 +561,10 @@ export const MatchCorrectionPage = ({
               size="xs"
               variant="ghost"
               disabled={!selectedBackup || restoring}
-              onClick={() => void handleRestore(selectedBackup)}
+              onClick={() => {
+                setRestoreTarget(selectedBackup);
+                setRestoreOpen(true);
+              }}
             >
               {restoring ? <Loader2 className="h-3 w-3 animate-spin" /> : <RotateCcw className="h-3 w-3" />}
               恢复所选
@@ -576,27 +573,27 @@ export const MatchCorrectionPage = ({
         )}
 
         {error && (
-          <div className="flex items-center gap-2 border-b border-red-200 bg-red-50 px-5 py-2 text-xs text-red-700">
+          <div className="flex items-center gap-2 border-b border-danger/30 bg-danger-muted px-5 py-2 text-xs text-danger">
             <AlertTriangle className="h-3.5 w-3.5" />
             {error}
           </div>
         )}
 
         {applyResult?.ok && (
-          <div className="flex flex-wrap items-center gap-2 border-b border-emerald-200 bg-emerald-50 px-5 py-2 text-xs text-emerald-700">
+          <div className="flex flex-wrap items-center gap-2 border-b border-success/30 bg-success-muted px-5 py-2 text-xs text-success">
             <Check className="h-3.5 w-3.5" />
             <span>{applyResult.message ?? "已写入工作副本"}</span>
             {applyResult.backupPath && (
-              <span className="text-emerald-600">已保留备份</span>
+              <span className="text-success">已保留备份</span>
             )}
             {applyResult.issues && applyResult.issues.length > 0 && (
-              <span className="text-emerald-600">跳过 {applyResult.issues.length} 个已有值单元格</span>
+              <span className="text-success">跳过 {applyResult.issues.length} 个已有值单元格</span>
             )}
           </div>
         )}
 
         {preview?.warnings && preview.warnings.length > 0 && (
-          <div className="border-b border-amber-200 bg-amber-50 px-5 py-2 text-xs text-amber-800">
+          <div className="border-b border-warning/30 bg-warning-muted px-5 py-2 text-xs text-warning">
             <div className="flex items-center gap-2 font-medium">
               <AlertTriangle className="h-3.5 w-3.5" />
               {preview.warnings.length} 处源数据需要核对
@@ -610,7 +607,7 @@ export const MatchCorrectionPage = ({
         )}
 
         {notice && (
-          <div className="flex items-center gap-2 border-b border-emerald-200 bg-emerald-50 px-5 py-2 text-xs text-emerald-700">
+          <div className="flex items-center gap-2 border-b border-success/30 bg-success-muted px-5 py-2 text-xs text-success">
             <Check className="h-3.5 w-3.5" />
             {notice}
           </div>
@@ -642,7 +639,7 @@ export const MatchCorrectionPage = ({
 
           {!loading && effectiveRequest && visibleRows.length === 0 && (
             <div className="flex h-full flex-col items-center justify-center gap-2 text-sm text-gray-500">
-              <Check className="h-6 w-6 text-emerald-500" />
+              <Check className="h-6 w-6 text-success" />
               {filter === "pending" ? "没有需要处理的行" : "当前筛选下没有记录"}
             </div>
           )}
@@ -664,7 +661,7 @@ export const MatchCorrectionPage = ({
                     </span>
                   ))}
                   {resolution && (
-                    <span className="ml-auto rounded bg-emerald-50 px-2 py-0.5 text-xs text-emerald-700">
+                    <span className="ml-auto rounded bg-success-muted px-2 py-0.5 text-xs text-success">
                       {ACTION_LABELS[resolution.action]}
                       {resolution.targetRow ? ` · 目标第 ${resolution.targetRow} 行` : ""}
                       {Object.keys(resolution.cellOverrides ?? {}).length > 0
@@ -694,7 +691,7 @@ export const MatchCorrectionPage = ({
                           key={candidate.targetRow}
                           className={`flex cursor-pointer gap-2 rounded-lg border p-2 ${
                             selectedTarget === candidate.targetRow
-                              ? "border-emerald-300 bg-emerald-50/50"
+                              ? "border-success/40 bg-success-muted/50"
                               : "border-gray-200 bg-white"
                           }`}
                         >
@@ -775,8 +772,8 @@ export const MatchCorrectionPage = ({
                     current: currentValues[mapping.targetColId] ?? "",
                   }));
                   return (
-                    <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50/60 p-3">
-                      <p className="text-xs font-semibold text-amber-800">
+                    <div className="mt-3 rounded-lg border border-warning/30 bg-warning-muted/60 p-3">
+                      <p className="text-xs font-semibold text-warning">
                         人工改值：留空表示沿用原值；保存后点「应用处理结果」才会写入工作副本
                       </p>
                       <div className="mt-2 grid gap-2 md:grid-cols-2">
@@ -784,7 +781,7 @@ export const MatchCorrectionPage = ({
                           <label key={column.colId} className="text-xs text-gray-600">
                             <span className="block font-medium">{column.label}</span>
                             <input
-                              className="mt-1 w-full rounded border border-amber-200 bg-white px-2 py-1 text-xs text-gray-700"
+                              className="mt-1 w-full rounded border border-warning/30 bg-white px-2 py-1 text-xs text-gray-700"
                               value={overrideDraft[column.colId] ?? ""}
                               placeholder={column.current ? `当前：${column.current}` : "当前为空"}
                               onChange={(event) => setOverrideDraft((previous) => ({
@@ -860,6 +857,23 @@ export const MatchCorrectionPage = ({
           message={previewMessage}
           snapshot={previewSnapshot}
           onOpenChange={setPreviewOpen}
+        />
+
+        <ConfirmDialog
+          open={restoreOpen}
+          title="恢复这个备份？"
+          description={(() => {
+            const backup = backups.find((item) => item.path === restoreTarget);
+            return backup ? `当前工作副本会被「${formatBackup(backup)}」覆盖。` : undefined;
+          })()}
+          confirmText="恢复"
+          destructive
+          busy={restoring}
+          onConfirm={() => {
+            setRestoreOpen(false);
+            void handleRestore(restoreTarget ?? undefined);
+          }}
+          onClose={() => setRestoreOpen(false)}
         />
       </div>
     </div>

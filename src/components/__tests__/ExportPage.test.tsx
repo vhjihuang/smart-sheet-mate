@@ -68,6 +68,7 @@ const createAPI = (): Record<string, ReturnType<typeof vi.fn>> => ({
   Task_ExportWorkingCopy: vi.fn().mockResolvedValue({ ok: true, message: "已导出工作副本" }),
   Task_RestoreWorkingCopy: vi.fn().mockResolvedValue({ ok: true, message: "已恢复备份" }),
   Task_ResolveIssue: vi.fn().mockResolvedValue({ ok: true }),
+  Task_OpenOutput: vi.fn().mockResolvedValue({ ok: true }),
 });
 
 let api: Record<string, ReturnType<typeof vi.fn>>;
@@ -101,6 +102,25 @@ describe("ExportPage", () => {
       expect(window.electronAPI?.Task_ExportWorkingCopy).toHaveBeenCalledWith({ taskId: "task-1" });
     });
     expect(await screen.findByText("已导出工作副本")).toBeTruthy();
+  });
+
+  it("导出成功后可打开文件或定位到文件夹", async () => {
+    api.Task_ExportWorkingCopy.mockResolvedValue({
+      ok: true,
+      message: "已导出工作副本",
+      outputPath: "/data/导出结果.xlsx",
+    });
+    render(<ExportPage taskId="task-1" onBack={() => {}} onOpenMatch={() => {}} />);
+
+    await screen.findByText("导出与备份");
+    fireEvent.click(screen.getByRole("button", { name: /导出工作副本/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "打开文件" }));
+    fireEvent.click(screen.getByRole("button", { name: "打开所在文件夹" }));
+
+    await waitFor(() => {
+      expect(api.Task_OpenOutput).toHaveBeenCalledWith({ filePath: "/data/导出结果.xlsx", reveal: false });
+      expect(api.Task_OpenOutput).toHaveBeenCalledWith({ filePath: "/data/导出结果.xlsx", reveal: true });
+    });
   });
 
   it("没有选中任务时提示先打开任务", () => {
@@ -184,11 +204,11 @@ describe("ExportPage", () => {
   });
 
   it("确认后恢复所选备份", async () => {
-    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
     render(<ExportPage taskId="task-1" onBack={() => {}} onOpenMatch={() => {}} />);
 
     await screen.findByText("导出与备份");
     fireEvent.click(screen.getByRole("button", { name: "恢复所选" }));
+    fireEvent.click(await screen.findByRole("button", { name: "恢复" }));
 
     await waitFor(() => {
       expect(window.electronAPI?.Task_RestoreWorkingCopy).toHaveBeenCalledWith({
@@ -197,18 +217,16 @@ describe("ExportPage", () => {
       });
     });
     expect(await screen.findByText("已恢复备份")).toBeTruthy();
-    confirmSpy.mockRestore();
   });
 
   it("取消确认时不恢复备份", async () => {
-    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(false);
     render(<ExportPage taskId="task-1" onBack={() => {}} onOpenMatch={() => {}} />);
 
     await screen.findByText("导出与备份");
     fireEvent.click(screen.getByRole("button", { name: "恢复所选" }));
+    fireEvent.click(await screen.findByRole("button", { name: "取消" }));
 
     expect(api.Task_RestoreWorkingCopy).not.toHaveBeenCalled();
-    confirmSpy.mockRestore();
   });
 
   it("点击刷新会重新加载任务详情", async () => {
@@ -232,12 +250,12 @@ describe("ExportPage", () => {
       kind: "before_restore",
     };
     api.Task_ListWorkingCopyBackups.mockResolvedValue([...backups, secondBackup]);
-    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
     render(<ExportPage taskId="task-1" onBack={() => {}} onOpenMatch={() => {}} />);
 
     await screen.findByText("导出与备份");
     fireEvent.change(screen.getByRole("combobox"), { target: { value: secondBackup.path } });
     fireEvent.click(screen.getByRole("button", { name: "恢复所选" }));
+    fireEvent.click(await screen.findByRole("button", { name: "恢复" }));
 
     await waitFor(() => {
       expect(api.Task_RestoreWorkingCopy).toHaveBeenCalledWith({
@@ -245,7 +263,6 @@ describe("ExportPage", () => {
         backupPath: secondBackup.path,
       });
     });
-    confirmSpy.mockRestore();
   });
 
   it("导出接口异常时展示错误", async () => {
@@ -259,27 +276,25 @@ describe("ExportPage", () => {
   });
 
   it("恢复失败时展示错误信息", async () => {
-    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
     api.Task_RestoreWorkingCopy.mockResolvedValue({ ok: false, error: "备份已损坏" });
     render(<ExportPage taskId="task-1" onBack={() => {}} onOpenMatch={() => {}} />);
 
     await screen.findByText("导出与备份");
     fireEvent.click(screen.getByRole("button", { name: "恢复所选" }));
+    fireEvent.click(await screen.findByRole("button", { name: "恢复" }));
 
     expect(await screen.findByText("备份已损坏")).toBeTruthy();
-    confirmSpy.mockRestore();
   });
 
   it("恢复接口异常时展示错误", async () => {
-    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
     api.Task_RestoreWorkingCopy.mockRejectedValue(new Error("恢复接口异常"));
     render(<ExportPage taskId="task-1" onBack={() => {}} onOpenMatch={() => {}} />);
 
     await screen.findByText("导出与备份");
     fireEvent.click(screen.getByRole("button", { name: "恢复所选" }));
+    fireEvent.click(await screen.findByRole("button", { name: "恢复" }));
 
     expect(await screen.findByText("恢复接口异常")).toBeTruthy();
-    confirmSpy.mockRestore();
   });
 
   it("标记已处理失败时展示错误信息", async () => {

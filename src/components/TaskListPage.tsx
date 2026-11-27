@@ -1,6 +1,10 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { Download, Loader2, MessageSquare, Plus, RefreshCw, Search, Trash2, Users } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Download, Loader2, MessageSquare, MoreHorizontal, Plus, RefreshCw, Search, Trash2, Users, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { PageHeader } from "@/components/PageHeader";
+import { baseName, formatTime } from "@/utils/format";
+import { taskStatusMeta } from "@/utils/taskStatus";
 import type { TaskView } from "@/types";
 
 interface TaskListPageProps {
@@ -12,38 +16,6 @@ interface TaskListPageProps {
   onTaskDeleted?: (taskId: string) => void;
 }
 
-const STATUS_META: Record<string, { label: string; className: string }> = {
-  CREATED: { label: "已创建", className: "bg-gray-100 text-gray-600" },
-  FILES_SELECTED: { label: "已选文件", className: "bg-gray-100 text-gray-600" },
-  ANALYZING: { label: "分析中", className: "bg-blue-50 text-blue-700" },
-  PLANNING: { label: "生成计划", className: "bg-blue-50 text-blue-700" },
-  EXECUTING: { label: "执行中", className: "bg-amber-50 text-amber-700" },
-  VERIFYING: { label: "校验中", className: "bg-amber-50 text-amber-700" },
-  WAITING_FOR_USER: { label: "等待人工", className: "bg-amber-50 text-amber-700" },
-  READY_FOR_REVIEW: { label: "待确认", className: "bg-indigo-50 text-indigo-700" },
-  WAITING_FOR_EXPORT: { label: "待导出", className: "bg-indigo-50 text-indigo-700" },
-  EXPORTED: { label: "已导出", className: "bg-emerald-50 text-emerald-700" },
-  FAILED: { label: "失败", className: "bg-red-50 text-red-700" },
-  CANCELLED: { label: "已取消", className: "bg-gray-100 text-gray-500" },
-  INTERRUPTED: { label: "已中断", className: "bg-orange-50 text-orange-700" },
-};
-
-const baseName = (filePath: string): string => {
-  if (!filePath) return "未选择";
-  const parts = filePath.split(/[\\/]/);
-  return parts[parts.length - 1] || filePath;
-};
-
-const formatTime = (value: string): string => {
-  if (!value) return "-";
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleString("zh-CN", {
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-};
 
 const matchesStatusFilter = (status: string, filter: string): boolean => {
   if (filter === "all") return true;
@@ -67,6 +39,20 @@ export const TaskListPage = ({
   const [keyword, setKeyword] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<TaskView | null>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
+
+  // Cmd/Ctrl+K 直接聚焦搜索框
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        searchRef.current?.focus();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -86,9 +72,6 @@ export const TaskListPage = ({
   }, [load, refreshKey]);
 
   const handleDelete = async (task: TaskView) => {
-    if (!window.confirm(`删除任务 #${task.id.slice(0, 8)}？\n\n工作副本和备份会一起删除；源文件、模板和已导出的文件不受影响。`)) {
-      return;
-    }
     setDeletingId(task.id);
     setError(null);
     try {
@@ -105,6 +88,7 @@ export const TaskListPage = ({
       setError(deleteError instanceof Error ? deleteError.message : String(deleteError));
     } finally {
       setDeletingId(null);
+      setDeleteTarget(null);
     }
   };
 
@@ -112,56 +96,79 @@ export const TaskListPage = ({
     if (!matchesStatusFilter(task.status, statusFilter)) return false;
     const text = keyword.trim().toLowerCase();
     if (!text) return true;
-    return [task.id, task.sourcePath, task.targetPath, task.status]
+    return [task.id, task.sourcePath, task.targetPath, task.status, taskStatusMeta(task.status).label]
       .join(" ")
       .toLowerCase()
       .includes(text);
   }), [tasks, keyword, statusFilter]);
 
+  const counts = useMemo(() => ({
+    all: tasks.length,
+    active: tasks.filter((task) => matchesStatusFilter(task.status, "active")).length,
+    attention: tasks.filter((task) => matchesStatusFilter(task.status, "attention")).length,
+    exported: tasks.filter((task) => matchesStatusFilter(task.status, "exported")).length,
+  }), [tasks]);
+
   return (
     <div className="flex h-full flex-col bg-gray-50">
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-200 bg-white px-6 py-4">
-        <div>
-          <h1 className="text-base font-semibold text-gray-900">任务列表</h1>
-          <p className="mt-0.5 text-xs text-gray-500">所有填写任务都保存在本机；打开任务可以继续匹配、写入和导出。</p>
-        </div>
-        <div className="flex items-center gap-2">
-          <Button variant="outline" size="sm" onClick={() => void load()} disabled={loading}>
-            {loading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
-            刷新
-          </Button>
-          <Button size="sm" onClick={onNewTask}>
-            <Plus className="h-3.5 w-3.5" />
-            新建任务
-          </Button>
-        </div>
-      </header>
+      <PageHeader
+        title="任务列表"
+        description="所有填写任务都保存在本机；打开任务可以继续匹配、写入和导出。"
+        actions={(
+          <>
+            <Button variant="outline" size="sm" onClick={() => void load()} disabled={loading}>
+              {loading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
+              刷新
+            </Button>
+            <Button size="sm" onClick={onNewTask}>
+              <Plus className="h-3.5 w-3.5" />
+              新建任务
+            </Button>
+          </>
+        )}
+      />
 
       <div className="flex flex-wrap items-center gap-2 border-b border-gray-200 bg-white px-6 py-3">
         <div className="relative min-w-[220px] flex-1">
           <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-gray-400" />
           <input
+            ref={searchRef}
             value={keyword}
+            aria-label="搜索任务"
             onChange={(event) => setKeyword(event.target.value)}
-            placeholder="搜索任务、源文件或目标文件"
-            className="w-full rounded-md border border-gray-200 bg-white py-1.5 pl-8 pr-3 text-xs outline-none focus:border-blue-400"
+            placeholder="搜索任务、源文件或目标文件（⌘K）"
+            className="w-full rounded-md border border-gray-200 bg-white py-1.5 pl-8 pr-8 text-xs outline-none focus:border-action"
           />
+          {keyword && (
+            <button
+              type="button"
+              aria-label="清除搜索"
+              onClick={() => {
+                setKeyword("");
+                searchRef.current?.focus();
+              }}
+              className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-gray-400 hover:bg-gray-100 hover:text-gray-600"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          )}
         </div>
         <select
           value={statusFilter}
+          aria-label="按状态筛选"
           onChange={(event) => setStatusFilter(event.target.value)}
           className="rounded-md border border-gray-200 bg-white px-2 py-1.5 text-xs"
         >
-          <option value="all">全部状态</option>
-          <option value="active">进行中</option>
-          <option value="attention">需要处理</option>
-          <option value="exported">已导出</option>
+          <option value="all">全部状态（{counts.all}）</option>
+          <option value="active">进行中（{counts.active}）</option>
+          <option value="attention">需要处理（{counts.attention}）</option>
+          <option value="exported">已导出（{counts.exported}）</option>
         </select>
         <span className="text-xs text-gray-400">共 {filtered.length} 个任务</span>
       </div>
 
       {error && (
-        <div className="border-b border-red-200 bg-red-50 px-6 py-2 text-xs text-red-700">{error}</div>
+        <div className="border-b border-danger/30 bg-danger-muted px-6 py-2 text-xs text-danger">{error}</div>
       )}
 
       <div className="flex-1 overflow-auto p-6">
@@ -188,32 +195,39 @@ export const TaskListPage = ({
                 <tr>
                   <th className="px-4 py-2.5 font-medium">任务</th>
                   <th className="px-4 py-2.5 font-medium">状态</th>
-                  <th className="px-4 py-2.5 font-medium">源文件</th>
-                  <th className="px-4 py-2.5 font-medium">目标文件</th>
                   <th className="px-4 py-2.5 font-medium">更新时间</th>
                   <th className="px-4 py-2.5 text-right font-medium">操作</th>
                 </tr>
               </thead>
               <tbody>
                 {filtered.map((task) => {
-                  const meta = STATUS_META[task.status] ?? { label: task.status, className: "bg-gray-100 text-gray-600" };
+                  const meta = taskStatusMeta(task.status);
+                  // 失败或中断的任务，工作台入口应表达“接着做”而不是首次进入
+                  const needsResume = task.status === "FAILED" || task.status === "INTERRUPTED";
                   return (
                     <tr key={task.id} className="border-t border-gray-100 hover:bg-gray-50">
                       <td className="px-4 py-3">
-                        <div className="font-medium text-gray-800">{task.id.slice(0, 8)}</div>
-                        <div className="mt-0.5 text-[11px] text-gray-400">{task.outputPath ? "已有导出文件" : "未导出"}</div>
+                        <div className="max-w-[420px]">
+                          <div className="truncate font-medium text-gray-800" title={task.sourcePath}>
+                            {baseName(task.sourcePath)}
+                          </div>
+                          <div className="mt-0.5 truncate text-[11px] text-gray-500" title={task.targetPath}>
+                            → {baseName(task.targetPath)}
+                          </div>
+                          <div className="mt-0.5 text-[11px] text-gray-400">
+                            #{task.id.slice(0, 8)} · {task.outputPath ? "已导出" : "未导出"}
+                          </div>
+                        </div>
                       </td>
-                      <td className="px-4 py-3">
+                      <td className="whitespace-nowrap px-4 py-3">
                         <span className={`rounded-full px-2 py-0.5 text-[11px] ${meta.className}`}>{meta.label}</span>
                       </td>
-                      <td className="max-w-[180px] truncate px-4 py-3 text-gray-600" title={task.sourcePath}>{baseName(task.sourcePath)}</td>
-                      <td className="max-w-[180px] truncate px-4 py-3 text-gray-600" title={task.targetPath}>{baseName(task.targetPath)}</td>
-                      <td className="px-4 py-3 text-gray-500">{formatTime(task.updatedAt)}</td>
+                      <td className="whitespace-nowrap px-4 py-3 text-gray-500">{formatTime(task.updatedAt)}</td>
                       <td className="px-4 py-3">
-                        <div className="flex justify-end gap-1">
+                        <div className="flex items-center justify-end gap-1">
                           <Button size="xs" variant="ghost" onClick={() => onOpenTask(task.id)}>
-                            <MessageSquare className="h-3 w-3" />
-                            工作台
+                            {needsResume ? <RefreshCw className="h-3 w-3" /> : <MessageSquare className="h-3 w-3" />}
+                            {needsResume ? "继续处理" : "工作台"}
                           </Button>
                           <Button size="xs" variant="ghost" onClick={() => onOpenMatch(task.id)}>
                             <Users className="h-3 w-3" />
@@ -223,20 +237,33 @@ export const TaskListPage = ({
                             <Download className="h-3 w-3" />
                             导出
                           </Button>
-                          <Button
-                            size="xs"
-                            variant="ghost"
-                            className="text-red-600 hover:bg-red-50 hover:text-red-700"
-                            disabled={deletingId === task.id}
-                            onClick={() => void handleDelete(task)}
-                          >
-                            {deletingId === task.id ? (
+                          {deletingId === task.id ? (
+                            <span className="flex h-6 w-6 items-center justify-center text-gray-400">
                               <Loader2 className="h-3 w-3 animate-spin" />
-                            ) : (
-                              <Trash2 className="h-3 w-3" />
-                            )}
-                            删除
-                          </Button>
+                            </span>
+                          ) : (
+                            <details className="relative">
+                              <summary
+                                aria-label="更多操作"
+                                className="flex h-6 w-6 cursor-pointer list-none items-center justify-center rounded-md text-gray-400 hover:bg-gray-100 hover:text-gray-600 [&::-webkit-details-marker]:hidden"
+                              >
+                                <MoreHorizontal className="h-3.5 w-3.5" />
+                              </summary>
+                              <div className="absolute right-0 z-20 mt-1 w-28 rounded-lg border border-gray-200 bg-white p-1 shadow-lg">
+                                <button
+                                  type="button"
+                                  className="flex w-full items-center gap-1.5 rounded px-2 py-1.5 text-left text-xs text-danger hover:bg-danger-muted"
+                                  onClick={(event) => {
+                                    event.currentTarget.closest("details")?.removeAttribute("open");
+                                    setDeleteTarget(task);
+                                  }}
+                                >
+                                  <Trash2 className="h-3 w-3" />
+                                  删除任务
+                                </button>
+                              </div>
+                            </details>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -247,6 +274,21 @@ export const TaskListPage = ({
           </div>
         )}
       </div>
+
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        title="删除任务？"
+        description={deleteTarget
+          ? `将删除「${baseName(deleteTarget.sourcePath)}」的对话记录、匹配结果、备份和导出文件，且无法恢复。`
+          : undefined}
+        confirmText="删除"
+        destructive
+        busy={Boolean(deletingId)}
+        onConfirm={() => {
+          if (deleteTarget) void handleDelete(deleteTarget);
+        }}
+        onClose={() => setDeleteTarget(null)}
+      />
     </div>
   );
 };

@@ -94,23 +94,23 @@ export const ExportPlanDialog = ({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-xl rounded-3xl border-none shadow-2xl p-0 overflow-hidden bg-white/95 backdrop-blur-xl">
-        <div className={`h-1.5 w-full ${plan.canExport ? "bg-emerald-500" : "bg-red-500"}`} />
+      <DialogContent className="sm:max-w-xl rounded-2xl border border-gray-200 shadow-xl p-0 overflow-hidden bg-white">
+        <div className={`h-1.5 w-full ${plan.canExport ? "bg-success" : "bg-danger"}`} />
         <div className="p-6">
           <DialogHeader className="mb-5">
             <div className="flex items-center gap-3">
-              <div className={`p-2 rounded-xl ${plan.canExport ? "bg-emerald-50" : "bg-red-50"}`}>
+              <div className={`p-2 rounded-xl ${plan.canExport ? "bg-success-muted" : "bg-danger-muted"}`}>
                 {plan.canExport ? (
-                  <CheckCircle2 size={20} className="text-emerald-600" />
+                  <CheckCircle2 size={20} className="text-success" />
                 ) : (
-                  <ShieldAlert size={20} className="text-red-500" />
+                  <ShieldAlert size={20} className="text-danger" />
                 )}
               </div>
               <div>
-                <DialogTitle className="text-lg font-black text-gray-800 tracking-tight">
+                <DialogTitle className="text-lg font-semibold text-gray-900 tracking-tight">
                   {plan.canExport ? "确认填入计划" : "这条计划写不进目标表"}
                 </DialogTitle>
-                <DialogDescription className="text-xs font-bold text-gray-400">
+                <DialogDescription className="text-xs text-gray-500">
                   {plan.canExport
                     ? (confirmable ? "确认写入范围后，由你选择保存位置并导出" : "计划预览，导出前需要人工确认")
                     : "下面是阻断原因；已匹配的结果不受影响，可在「处理匹配」页导出"}
@@ -121,36 +121,36 @@ export const ExportPlanDialog = ({
 
           <div className="space-y-3 max-h-[410px] overflow-y-auto pr-1">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="rounded-2xl border border-blue-100 bg-blue-50/60 p-3">
-                <div className="flex items-center gap-2 text-[10px] font-black uppercase tracking-widest text-blue-600">
+              <div className="rounded-xl border border-gray-200 bg-gray-50/60 p-3">
+                <div className="flex items-center gap-2 text-[11px] font-semibold text-gray-500">
                   <FileSpreadsheet size={13} /> 源数据
                 </div>
-                <p className="mt-2 text-sm font-bold text-gray-800 truncate" title={plan.sourceSheetName}>
+                <p className="mt-2 text-sm font-semibold text-gray-900 truncate" title={plan.sourceSheetName}>
                   {plan.sourceSheetName}
                 </p>
                 <p className="mt-1 text-xs text-gray-500">
                   第 {plan.sourceDataStartRow} 行起，共 {plan.sourceDataRowCount} 行
                 </p>
                 {plan.sourceSkippedRowCount > 0 && (
-                  <p className="mt-1 text-[10px] text-blue-600">
+                  <p className="mt-1 text-[11px] text-gray-500">
                     已跳过 {plan.sourceSkippedRowCount} 行空行、重复表头或编号/汇总行
                   </p>
                 )}
               </div>
-              <div className="rounded-2xl border border-indigo-100 bg-indigo-50/60 p-3">
-                <div className="flex items-center gap-2 text-[10px] font-black uppercase tracking-widest text-indigo-600">
+              <div className="rounded-xl border border-gray-200 bg-gray-50/60 p-3">
+                <div className="flex items-center gap-2 text-[11px] font-semibold text-gray-500">
                   <FileSpreadsheet size={13} /> 目标模板
                 </div>
-                <p className="mt-2 text-sm font-bold text-gray-800 truncate" title={plan.templateSheetName}>
+                <p className="mt-2 text-sm font-semibold text-gray-900 truncate" title={plan.templateSheetName}>
                   {plan.templateSheetName}
                 </p>
                 <p className="mt-1 text-xs text-gray-500">
                   写入第 {plan.writeStartRow} - {plan.writeEndRow} 行，{plan.mappedColumnCount} 列
                 </p>
-                <p className={`mt-1 text-[10px] font-bold ${
+                <p className={`mt-1 text-[11px] font-medium ${
                   plan.templateSafeCapacity >= plan.sourceDataRowCount
-                    ? "text-emerald-700"
-                    : "text-red-600"
+                    ? "text-success"
+                    : "text-danger"
                 }`}>
                   {plan.templateSafeCapacity > 0
                     ? `从第 ${plan.writeStartRow} 行起可安全写入 ${plan.templateSafeCapacity} 行，至第 ${plan.templateLastSafeRow} 行${
@@ -161,11 +161,11 @@ export const ExportPlanDialog = ({
                     : `第 ${plan.writeStartRow} 行起没有连续安全空行`}
                 </p>
                 {plan.capacityLimitingColumns.length > 0 && (
-                  <p className="mt-1 text-[10px] text-gray-500">
+                  <p className="mt-1 text-[11px] text-gray-500">
                     容量受 {plan.capacityLimitingColumns.join("、")} 列限制
                   </p>
                 )}
-                <p className="mt-1 text-[10px] text-indigo-600">
+                <p className="mt-1 text-[11px] text-gray-500">
                   {plan.writeTypeSummary.numericCellCount} 个数值，{plan.writeTypeSummary.textCellCount} 个文本
                   {plan.writeTypeSummary.warningCellCount > 0
                     ? `，${plan.writeTypeSummary.warningCellCount} 个需核对`
@@ -175,26 +175,26 @@ export const ExportPlanDialog = ({
             </div>
 
             {plan.columnFormats.length > 0 && (
-              <div className="rounded-2xl border border-cyan-100 bg-cyan-50/60 p-3">
+              <div className="rounded-xl border border-gray-200 bg-gray-50/60 p-3">
                 <div className="flex items-center justify-between gap-3">
-                  <p className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-cyan-700">
+                  <p className="flex items-center gap-1.5 text-[11px] font-semibold text-gray-500">
                     <Layers3 size={12} /> 列级格式体检
                   </p>
-                  <span className="text-[10px] text-cyan-700">
+                  <span className="text-[11px] text-gray-400">
                     已检查全部连续安全预留单元格
                   </span>
                 </div>
                 <div className="mt-2 space-y-2">
                   {plan.columnFormats.map((column) => (
-                    <div key={column.column} className="rounded-xl bg-white/90 p-2.5 ring-1 ring-cyan-100">
+                    <div key={column.column} className="rounded-lg bg-white p-2.5 ring-1 ring-gray-200">
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <p className="text-xs font-bold text-gray-800">
+                        <p className="text-xs font-medium text-gray-900">
                           {column.column} 列 · {column.targetName}
                         </p>
-                        <span className={`text-[10px] font-bold ${
+                        <span className={`text-[11px] font-medium ${
                           column.mixed || column.unknownCellCount > 0
-                            ? "text-amber-600"
-                            : "text-emerald-700"
+                            ? "text-warning"
+                            : "text-success"
                         }`}>
                           {column.inspectedCellCount} 个预留单元格
                           {column.mixed ? " · 格式不一致" : ""}
@@ -205,7 +205,7 @@ export const ExportPlanDialog = ({
                         {column.variants.map((variant) => (
                           <p
                             key={`${variant.formatKind}-${variant.formatCode}-${variant.styleSource}`}
-                            className="text-[10px] leading-relaxed text-gray-600"
+                            className="text-[11px] leading-relaxed text-gray-500"
                           >
                             {formatKindLabel(variant.formatKind)}
                             {" · "}
@@ -227,11 +227,11 @@ export const ExportPlanDialog = ({
             )}
 
             {plan.sourceSkippedRows.length > 0 && (
-              <div className="rounded-2xl border border-blue-100 bg-blue-50/50 p-3">
-                <p className="text-[10px] font-black uppercase tracking-widest text-blue-600">
+              <div className="rounded-xl border border-gray-200 bg-gray-50/60 p-3">
+                <p className="text-[11px] font-semibold text-gray-500">
                   源数据选行结果
                 </p>
-                <p className="mt-1 text-xs leading-relaxed text-blue-800">
+                <p className="mt-1 text-xs leading-relaxed text-gray-600">
                   自动跳过：{plan.sourceSkippedRows.map(({ rowNumber, reason }) => (
                     `第 ${rowNumber} 行（${skipReasonLabel[reason] ?? reason}）`
                   )).join("、")}
@@ -241,8 +241,8 @@ export const ExportPlanDialog = ({
             )}
 
             {plan.preservedSheets.length > 0 && (
-              <div className="rounded-2xl border border-gray-100 bg-gray-50/70 p-3">
-                <p className="text-[10px] font-black uppercase tracking-widest text-gray-500">
+              <div className="rounded-xl border border-gray-200 bg-gray-50/60 p-3">
+                <p className="text-[11px] font-semibold text-gray-500">
                   其他工作表（将一并保留）
                 </p>
                 <div className="mt-2 flex flex-wrap gap-1.5">
@@ -255,38 +255,38 @@ export const ExportPlanDialog = ({
               </div>
             )}
 
-            <div className="rounded-2xl border border-teal-100 bg-teal-50/60 p-3">
+            <div className="rounded-xl border border-gray-200 bg-gray-50/60 p-3">
               <div className="flex items-center justify-between gap-3">
-                <p className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-teal-700">
+                <p className="flex items-center gap-1.5 text-[11px] font-semibold text-gray-500">
                   <Layers3 size={12} /> 模板兼容性体检
                 </p>
-                <span className={`text-[10px] font-bold ${
-                  plan.compatibility.status === "blocked" ? "text-red-600" : "text-teal-700"
+                <span className={`text-[11px] font-medium ${
+                  plan.compatibility.status === "blocked" ? "text-danger" : "text-success"
                 }`}>
                   {compatibilityText}
                 </span>
               </div>
               <div className="mt-2 flex flex-wrap gap-1.5">
                 {featureLabels.length > 0 ? featureLabels.map((label) => (
-                  <span key={label} className="rounded-full bg-white px-2 py-1 text-[10px] text-gray-600 ring-1 ring-teal-100">
+                  <span key={label} className="rounded-full bg-white px-2 py-1 text-[11px] text-gray-600 ring-1 ring-gray-200">
                     {label}
                   </span>
                 )) : (
-                  <span className="text-xs text-teal-800">普通工作簿结构</span>
+                  <span className="text-xs text-gray-600">普通工作簿结构</span>
                 )}
               </div>
             </div>
 
             {blockingIssues.length > 0 && (
               <div className="space-y-2">
-                <p className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-red-500">
+                <p className="flex items-center gap-1.5 text-[11px] font-semibold text-danger">
                   <ShieldAlert size={12} /> 必须先处理
                 </p>
                 {blockingIssues.map((issue) => (
-                  <div key={issue.code} className="rounded-2xl border border-red-100 bg-red-50/60 p-3">
-                    <p className="text-xs leading-relaxed text-red-800 font-medium">{issue.message}</p>
+                  <div key={issue.code} className="rounded-xl border border-danger/20 bg-danger-muted p-3">
+                    <p className="text-xs leading-relaxed text-gray-800 font-medium">{issue.message}</p>
                     {issue.locations && issue.locations.length > 0 && (
-                      <p className="mt-1 text-[10px] text-red-600/80 break-words">
+                      <p className="mt-1 text-[11px] text-gray-500 break-words">
                         位置：{issue.locations.join("、")}
                       </p>
                     )}
@@ -297,14 +297,14 @@ export const ExportPlanDialog = ({
 
             {warningIssues.length > 0 && (
               <div className="space-y-2">
-                <p className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-amber-500">
+                <p className="flex items-center gap-1.5 text-[11px] font-semibold text-warning">
                   <AlertTriangle size={12} /> 导出后请复核
                 </p>
                 {warningIssues.map((issue) => (
-                  <div key={issue.code} className="rounded-2xl border border-amber-100 bg-amber-50/60 p-3">
-                    <p className="text-xs leading-relaxed text-amber-800 font-medium">{issue.message}</p>
+                  <div key={issue.code} className="rounded-xl border border-warning/20 bg-warning-muted p-3">
+                    <p className="text-xs leading-relaxed text-gray-800 font-medium">{issue.message}</p>
                     {issue.locations && issue.locations.length > 0 && (
-                      <p className="mt-1 text-[10px] text-amber-600/80 break-words">
+                      <p className="mt-1 text-[11px] text-gray-500 break-words">
                         位置：{issue.locations.join("、")}
                       </p>
                     )}
@@ -314,7 +314,7 @@ export const ExportPlanDialog = ({
             )}
 
             {plan.canExport && plan.issues.length === 0 && (
-              <div className="rounded-2xl border border-emerald-100 bg-emerald-50/70 p-3 text-xs text-emerald-800">
+              <div className="rounded-xl border border-success/20 bg-success-muted p-3 text-xs text-success">
                 未发现目标区域覆盖或合并区域冲突，可以继续选择导出位置。
               </div>
             )}
@@ -324,14 +324,14 @@ export const ExportPlanDialog = ({
             <Button
               variant="ghost"
               onClick={() => onOpenChange(false)}
-              className="flex-1 sm:flex-none h-10 rounded-xl text-xs font-bold text-gray-500 hover:bg-gray-100"
+              className="flex-1 sm:flex-none h-9 rounded-lg text-xs font-medium text-gray-500 hover:bg-gray-100"
             >
               {confirmable ? "返回修改" : "关闭"}
             </Button>
             {confirmable && plan.canExport && (
               <Button
                 onClick={onExport}
-                className="flex-1 sm:flex-none h-10 rounded-xl bg-gray-900 text-white hover:bg-black text-xs font-black px-6 shadow-xl shadow-black/10"
+                className="flex-1 sm:flex-none h-9 rounded-lg text-xs font-medium px-6"
               >
                 确认并导出
               </Button>

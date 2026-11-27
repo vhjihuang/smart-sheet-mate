@@ -1,13 +1,21 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Download, ListChecks, MessageSquare, Plus, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ChatPanel } from "@/components/ChatPanel";
 import { ExportPage } from "@/components/ExportPage";
 import { MatchCorrectionPage } from "@/components/MatchCorrectionPage";
 import { TaskListPage } from "@/components/TaskListPage";
+import { baseName } from "@/utils/format";
+import { taskStatusMeta } from "@/utils/taskStatus";
 import type { MatchWorkbenchRequest, TaskView } from "@/types";
 
 type Page = "tasks" | "workspace" | "match" | "export";
+
+/** 匹配请求只在仍属于当前任务时使用，避免切换任务后把上一任务的行写到新任务 */
+interface StoredMatchRequest {
+  taskId: string | null;
+  request: MatchWorkbenchRequest;
+}
 
 const NAV_ITEMS: Array<{ id: Page; label: string; icon: typeof ListChecks }> = [
   { id: "tasks", label: "任务列表", icon: ListChecks },
@@ -16,35 +24,18 @@ const NAV_ITEMS: Array<{ id: Page; label: string; icon: typeof ListChecks }> = [
   { id: "export", label: "导出与备份", icon: Download },
 ];
 
-const baseName = (filePath: string | null | undefined): string => {
-  if (!filePath) return "未选择目标文件";
-  const parts = filePath.split(/[\\/]/);
-  return parts[parts.length - 1] || filePath;
-};
-
-const STATUS_LABELS: Record<string, string> = {
-  CREATED: "已创建",
-  FILES_SELECTED: "已选文件",
-  ANALYZING: "分析中",
-  PLANNING: "生成计划",
-  EXECUTING: "执行中",
-  VERIFYING: "校验中",
-  WAITING_FOR_USER: "等待人工",
-  READY_FOR_REVIEW: "待确认",
-  WAITING_FOR_EXPORT: "待导出",
-  EXPORTED: "已导出",
-  FAILED: "失败",
-  CANCELLED: "已取消",
-  INTERRUPTED: "已中断",
-};
-
 export const AppShell = () => {
   const [page, setPage] = useState<Page>("tasks");
   const [activeTaskId, setActiveTaskId] = useState<string | null>(null);
   const [activeTask, setActiveTask] = useState<TaskView | null>(null);
   const [workspaceKey, setWorkspaceKey] = useState(0);
   const [tasksRefreshKey, setTasksRefreshKey] = useState(0);
-  const [matchRequest, setMatchRequest] = useState<MatchWorkbenchRequest | null>(null);
+  const [matchRequest, setMatchRequest] = useState<StoredMatchRequest | null>(null);
+
+  /** 重新拉取当前任务状态，让左侧栏角标跟上对话、匹配、导出的实际状态 */
+  const refreshActiveTask = useCallback(() => {
+    setTasksRefreshKey((value) => value + 1);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -86,11 +77,16 @@ export const AppShell = () => {
   };
 
   const openExport = (taskId?: string) => {
-    if (taskId) setActiveTaskId(taskId);
+    if (taskId) {
+      // 切换任务时丢弃上一任务的匹配请求，避免跨任务复用
+      if (taskId !== activeTaskId) setMatchRequest(null);
+      setActiveTaskId(taskId);
+    }
     setPage("export");
   };
 
   const handleTaskReady = (taskId: string) => {
+    if (taskId !== activeTaskId) setMatchRequest(null);
     setActiveTaskId(taskId);
     setTasksRefreshKey((value) => value + 1);
   };
@@ -102,6 +98,7 @@ export const AppShell = () => {
   };
 
   const handleTaskDeleted = (taskId: string) => {
+    setMatchRequest((current) => (current?.taskId === taskId ? null : current));
     if (taskId === activeTaskId) {
       if (page === "match" || page === "export") setPage("tasks");
       setActiveTaskId(null);
@@ -119,7 +116,7 @@ export const AppShell = () => {
     <div className="flex h-screen w-screen overflow-hidden bg-gray-50 text-gray-900">
       <aside className="flex w-60 shrink-0 flex-col border-r border-gray-200 bg-white">
         <div className="flex items-center gap-2 px-5 py-5">
-          <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-blue-600 text-sm font-semibold text-white">S</div>
+          <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-action text-sm font-semibold text-white">S</div>
           <div>
             <div className="text-sm font-semibold">Smart Sheet Mate</div>
             <div className="text-[11px] text-gray-400">学生表格智能填写</div>
@@ -145,7 +142,7 @@ export const AppShell = () => {
                 onClick={() => setPage(item.id)}
                 className={`flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs transition ${
                   page === item.id
-                    ? "bg-blue-50 font-medium text-blue-700"
+                    ? "bg-action-muted font-medium text-action"
                     : "text-gray-600 hover:bg-gray-50 disabled:cursor-not-allowed disabled:text-gray-300"
                 }`}
               >
@@ -156,15 +153,15 @@ export const AppShell = () => {
           })}
         </nav>
 
-        <div className="border-t border-gray-100 p-4 text-[11px] text-gray-500">
+        <div className="border-t border-gray-100 p-4 text-xs text-gray-500">
           <div className="font-medium text-gray-700">当前任务</div>
           {activeTaskId ? (
             <>
               <div className="mt-1 truncate font-medium text-gray-600" title={activeTask?.targetPath}>
-                {baseName(activeTask?.targetPath)}
+                {activeTask?.targetPath ? baseName(activeTask.targetPath) : "未选择目标文件"}
               </div>
-              <div className="mt-1 inline-flex rounded-full bg-gray-100 px-2 py-0.5 text-[10px] text-gray-600">
-                {STATUS_LABELS[activeTask?.status ?? ""] ?? activeTask?.status ?? "加载中"}
+              <div className="mt-1 inline-flex rounded-full bg-gray-100 px-2 py-0.5 text-[11px] text-gray-600">
+                {taskStatusMeta(activeTask?.status).label}
               </div>
             </>
           ) : (
@@ -185,27 +182,29 @@ export const AppShell = () => {
           />
         )}
 
-        {page === "workspace" && (
+        {/* 工作台常驻挂载，切页只隐藏，避免流式订阅和会话状态被卸载 */}
+        <div className={page === "workspace" ? "h-full" : "hidden"}>
           <ChatPanel
             key={workspaceKey}
             initialTaskId={activeTaskId}
             onTaskReady={handleTaskReady}
             onTaskCleared={handleTaskCleared}
-            onOpenMatch={(request) => {
-              setMatchRequest(request);
+            onTaskChanged={refreshActiveTask}
+            onOpenMatch={(request, taskId) => {
+              setMatchRequest({ taskId: taskId ?? activeTaskId, request });
               setPage("match");
             }}
           />
-        )}
+        </div>
 
         {page === "match" && (
           <MatchCorrectionPage
             mode="page"
             open
             taskId={activeTaskId}
-            request={matchRequest}
+            request={matchRequest?.taskId === activeTaskId ? matchRequest.request : null}
             onClose={() => setPage("workspace")}
-            onTaskChanged={() => setTasksRefreshKey((value) => value + 1)}
+            onTaskChanged={refreshActiveTask}
           />
         )}
 
