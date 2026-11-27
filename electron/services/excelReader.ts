@@ -1,15 +1,11 @@
 import { app, BrowserWindow, dialog } from 'electron';
 import * as XLSX from 'xlsx';
 import * as fs from 'fs';
+import * as path from 'path';
 
 // ══════════════════════════════════════════
 // 类型定义
 // ══════════════════════════════════════════
-
-interface ExcelRow {
-  DataList: string[];
-  Index: number;
-}
 
 interface MergeRange {
   startRow: number;
@@ -19,18 +15,6 @@ interface MergeRange {
 }
 
 type ColWidths = number[];
-
-interface LoadSourceResult {
-  LoadStatus: number;
-  Message: string;
-  Data?: {
-    Sheets?: { SheetName: string }[];
-    Rows?: ExcelRow[];
-    Merges?: MergeRange[];
-    ColWidths?: ColWidths;
-    Last?: number;
-  };
-}
 
 interface TemplateCell {
   D: string;
@@ -117,36 +101,6 @@ function extractColWidths(ws: XLSX.WorkSheet, colCount: number): ColWidths {
   return widths;
 }
 
-/**
- * 将 SheetJS WorkSheet 转换为内部 ExcelRow[] 格式
- */
-function sheetToExcelRows(ws: XLSX.WorkSheet): { rows: ExcelRow[]; merges: MergeRange[]; colWidths: ColWidths } {
-  // 使用 sheet_to_json 以数组格式获取所有数据
-  const rawRows = XLSX.utils.sheet_to_json<string[]>(ws, {
-    header: 1,    // 返回数组
-    raw: false,   // 全部转字符串（防止科学计数法）
-    defval: '',   // 空值用空字符串
-    range: 0,     // 从第 0 行开始
-  });
-
-  // 限制返回行数，防止大文件导致 IPC 通道阻塞或内存溢出
-  // 预览只需要前面的数据，正式导出由 exportEngine 处理
-  const limit = 1000;
-  const slicedRows = rawRows.slice(0, limit);
-  const merges = extractMerges(ws, limit);
-  const colCount = slicedRows.reduce((max, r) => Math.max(max, r?.length || 0), 0);
-  const colWidths = extractColWidths(ws, colCount);
-
-  return {
-    rows: slicedRows.map((dataList, index) => ({
-      DataList: dataList.map(cell => (cell == null ? '' : String(cell))),
-      Index: index,
-    })),
-    merges,
-    colWidths,
-  };
-}
-
 // ══════════════════════════════════════════
 // 源文件流水线
 // ══════════════════════════════════════════
@@ -192,91 +146,6 @@ export async function selectSourceFile(win: BrowserWindow): Promise<{
   }
 }
 
-/**
- * S2: 加载源文件数据
- * Page=0 → 返回 Sheet 列表
- * Page>=1 → 返回指定 Sheet 的行数据
- */
-export async function loadSourceData(params: {
-  FilePath: string;
-  Page: number;
-  Last: number;
-}): Promise<LoadSourceResult> {
-  const { FilePath: filePath, Page: page } = params;
-
-  try {
-    await fs.promises.access(filePath, fs.constants.R_OK);
-  } catch {
-    return { LoadStatus: 0, Message: '源文件不存在或无法访问，请重新选择' };
-  }
-
-  try {
-    const wb = XLSX.readFile(filePath, {
-      cellDates: true,
-      cellNF: true,
-    });
-
-    if (!wb.SheetNames || wb.SheetNames.length === 0) {
-      return { LoadStatus: 0, Message: '文件为空，没有工作表' };
-    }
-
-    // Page=0 → 返回 Sheet 列表
-    if (page === 0) {
-      if (wb.SheetNames.length === 1) {
-        // 只有一个 Sheet，同时返回列表标记
-        return {
-          LoadStatus: 1,
-          Message: '加载成功',
-          Data: { Sheets: [{ SheetName: wb.SheetNames[0] }] },
-        };
-      }
-      return {
-        LoadStatus: 1,
-        Message: '请选择工作表',
-        Data: { Sheets: wb.SheetNames.map(s => ({ SheetName: s })) },
-      };
-    }
-
-    // Page>=1 → 加载指定 Sheet
-    const sheetIndex = page - 1;
-    if (sheetIndex < 0 || sheetIndex >= wb.SheetNames.length) {
-      return { LoadStatus: 0, Message: `工作表 ${page} 不存在` };
-    }
-
-    const sheetName = wb.SheetNames[sheetIndex];
-    const ws = wb.Sheets[sheetName];
-
-    if (!ws) {
-      return { LoadStatus: 0, Message: `工作表 "${sheetName}" 为空` };
-    }
-
-    // 处理合并单元格
-    processMergedCells(ws);
-
-    const { rows, merges, colWidths } = sheetToExcelRows(ws);
-
-    if (rows.length === 0) {
-      return { LoadStatus: 0, Message: '该工作表没有数据' };
-    }
-
-    return {
-      LoadStatus: 1,
-      Message: '加载成功',
-      Data: { Rows: rows, Merges: merges, ColWidths: colWidths, Last: rows.length },
-    };
-  } catch (err: unknown) {
-    // 常见错误分类处理
-    const msg = err instanceof Error ? err.message : '';
-    if (msg.includes('password') || msg.includes('encrypt')) {
-      return { LoadStatus: 0, Message: '不支持加密文件，请先去除密码保护' };
-    }
-    if (msg.includes('Unsupported')) {
-      return { LoadStatus: 0, Message: '文件格式不支持，请使用 .xls、.xlsx 或 .csv 文件' };
-    }
-    return { LoadStatus: 0, Message: `读取失败: ${msg}` };
-  }
-}
-
 // ══════════════════════════════════════════
 // 模板流水线（独立于源文件）
 // ══════════════════════════════════════════
@@ -292,7 +161,6 @@ export async function loadTemplateFile(win: BrowserWindow): Promise<TemplateLoad
       defaultPath: app.getPath('documents'),
       filters: [
         { name: 'Excel 文件', extensions: ['xls', 'xlsx'] },
-        { name: 'CSV 文件', extensions: ['csv'] },
         { name: '所有文件', extensions: ['*'] },
       ],
       properties: ['openFile'],
@@ -303,6 +171,15 @@ export async function loadTemplateFile(win: BrowserWindow): Promise<TemplateLoad
     }
 
     const filePath = result.filePaths[0];
+
+    const extension = path.extname(filePath).toLowerCase();
+    if (extension !== '.xls' && extension !== '.xlsx') {
+      return {
+        LoadStatus: 0,
+        FilePath: filePath,
+        Message: '模板格式不支持，请选择 .xls 或 .xlsx 文件',
+      };
+    }
 
     // 检查文件可访问
     try {
