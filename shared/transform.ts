@@ -12,6 +12,8 @@ export type SharedTransformType =
   | "PREFIX"
   | "SUFFIX"
   | "DATE_FORMAT"
+  | "ID_BIRTHDATE"
+  | "ID_AGE"
   | "SCORE_GRADE"
   | "ID_MASK";
 
@@ -50,6 +52,21 @@ export interface DateFormatTransformStep {
   };
 }
 
+export interface IdBirthdateTransformStep {
+  type: "ID_BIRTHDATE";
+  params: {
+    toFormat?: string;
+  };
+}
+
+export interface IdAgeTransformStep {
+  type: "ID_AGE";
+  params: {
+    /** 基准日期 YYYY-MM-DD；缺省用当天。按月份差计算，忽略日 */
+    asOf?: string;
+  };
+}
+
 export interface ScoreGradeTransformStep {
   type: "SCORE_GRADE";
   params: {
@@ -71,8 +88,43 @@ export type SharedTransformStep =
   | ReplaceTransformStep
   | TextTransformStep
   | DateFormatTransformStep
+  | IdBirthdateTransformStep
+  | IdAgeTransformStep
   | ScoreGradeTransformStep
   | IdMaskTransformStep;
+
+const KNOWN_TRANSFORM_TYPES = new Set([
+  "TRIM", "UPPER", "LOWER", "CROP", "REPLACE",
+  "PREFIX", "SUFFIX", "DATE_FORMAT",
+  "ID_BIRTHDATE", "ID_AGE", "SCORE_GRADE", "ID_MASK",
+]);
+
+/**
+ * 统一转换步骤格式：兼容模型可能给出的 { op, value } 扁平写法，
+ * 未知步骤直接丢弃，避免把原始值当成派生结果写出去。
+ */
+export const normalizeTransformSteps = (steps: unknown): SharedTransformStep[] => {
+  if (!Array.isArray(steps)) return [];
+  const result: SharedTransformStep[] = [];
+  for (const item of steps) {
+    if (!item || typeof item !== "object") continue;
+    const raw = item as Record<string, unknown>;
+    const type = String(raw.type ?? raw.op ?? "").toUpperCase();
+    if (!KNOWN_TRANSFORM_TYPES.has(type)) continue;
+    const params = raw.params && typeof raw.params === "object"
+      ? { ...(raw.params as Record<string, unknown>) }
+      : {};
+    for (const [key, value] of Object.entries(raw)) {
+      if (key === "type" || key === "op" || key === "params") continue;
+      if (params[key] === undefined) params[key] = value;
+    }
+    if ((type === "PREFIX" || type === "SUFFIX") && params.text === undefined && params.value !== undefined) {
+      params.text = params.value;
+    }
+    result.push({ type, params } as SharedTransformStep);
+  }
+  return result;
+};
 
 export interface SharedSlotConfig {
   type: 'JOIN' | 'SUM' | 'CUSTOM';
@@ -83,20 +135,13 @@ export interface SharedMappingNode {
   id: string;
   sourceId: string;
   sourceLabel: string;
+  /** 固定值节点：忽略源列，整列写入该值 */
+  value?: string;
+  /** 序号节点：按目标数据区行号生成 1..N */
+  sequence?: boolean;
   steps: SharedTransformStep[];
   forceText?: boolean;
   children?: SharedMappingNode[];
-}
-
-export interface SharedExcelRow {
-  DataList: string[];
-  Index: number;
-}
-
-export interface PreviewTransformPayload {
-  SourceSamples: SharedExcelRow[];
-  Mappings: Record<string, SharedMappingNode[]>;
-  SlotConfigs: Record<string, SharedSlotConfig>;
 }
 
 export function applyStep(value: string | number | null | undefined, step: SharedTransformStep): string {
@@ -105,6 +150,19 @@ export function applyStep(value: string | number | null | undefined, step: Share
   const originalValue = strValue;
 
   try {
+    // 模型或旧档案可能省略 params，按空对象处理，避免整条步骤被跳过
+    const params = (step.params ?? {}) as {
+      start?: number;
+      length?: number;
+      from?: string;
+      to?: string;
+      text?: string;
+      toFormat?: string;
+      keepStart?: number;
+      keepEnd?: number;
+      asOf?: string;
+      rules?: Array<{ min: number; max?: number; grade: string }>;
+    };
     switch (step.type) {
       case "TRIM":
         return strValue.trim();
@@ -116,29 +174,29 @@ export function applyStep(value: string | number | null | undefined, step: Share
         return strValue.toLowerCase();
 
       case "CROP": {
-        const start = step.params.start;
-        const length = step.params.length ?? strValue.length;
-        if (start < 0) return strValue;
+        const start = params.start;
+        const length = params.length ?? strValue.length;
+        if (start == null || start < 0) return strValue;
         if (start >= strValue.length) return "";
         return strValue.substring(start, Math.min(strValue.length, start + length));
       }
 
       case "REPLACE": {
-        const from = step.params.from;
-        const to = step.params.to ?? "";
+        const from = params.from;
+        const to = params.to ?? "";
         if (!from) return strValue;
         return strValue.replaceAll(from, to);
       }
 
       case "PREFIX":
-        return (step.params.text || "") + strValue;
+        return (params.text || "") + strValue;
 
       case "SUFFIX":
-        return strValue + (step.params.text || "");
+        return strValue + (params.text || "");
 
       case "ID_MASK": {
-        const keepStart = step.params.keepStart ?? 6;
-        const keepEnd = step.params.keepEnd ?? 4;
+        const keepStart = params.keepStart ?? 6;
+        const keepEnd = params.keepEnd ?? 4;
         if (strValue.length <= keepStart + keepEnd) return strValue;
         const masked = "*".repeat(Math.max(0, strValue.length - keepStart - keepEnd));
         return strValue.slice(0, keepStart) + masked + strValue.slice(-keepEnd);
@@ -147,7 +205,7 @@ export function applyStep(value: string | number | null | undefined, step: Share
       case "SCORE_GRADE": {
         const score = parseFloat(strValue);
         if (Number.isNaN(score)) return strValue;
-        const rules = step.params.rules || [];
+        const rules = params.rules || [];
         const sorted = [...rules].sort((a, b) => b.min - a.min);
         for (const rule of sorted) {
           if (score >= rule.min) return rule.grade;
@@ -156,9 +214,46 @@ export function applyStep(value: string | number | null | undefined, step: Share
       }
 
       case "DATE_FORMAT": {
-        const toFormat = step.params.toFormat || "YYYY-MM-DD";
+        const toFormat = params.toFormat || "YYYY-MM-DD";
         if (!strValue.trim()) return strValue;
         return applyDateFormat(strValue.trim(), toFormat);
+      }
+
+      case "ID_BIRTHDATE": {
+        const id = strValue.trim().toUpperCase();
+        let birth = "";
+        if (/^\d{17}[\dX]$/.test(id)) {
+          birth = id.slice(6, 14);
+        } else if (/^\d{15}$/.test(id)) {
+          birth = `19${id.slice(6, 12)}`;
+        } else {
+          return "";
+        }
+        return applyDateFormat(birth, params.toFormat || "YYYY-MM-DD");
+      }
+
+      case "ID_AGE": {
+        const id = strValue.trim().toUpperCase();
+        let birthYear = 0;
+        let birthMonth = 0;
+        if (/^\d{17}[\dX]$/.test(id)) {
+          birthYear = Number(id.slice(6, 10));
+          birthMonth = Number(id.slice(10, 12));
+        } else if (/^\d{15}$/.test(id)) {
+          birthYear = Number(`19${id.slice(6, 8)}`);
+          birthMonth = Number(id.slice(8, 10));
+        } else {
+          return "";
+        }
+        if (birthYear < 1900 || birthMonth < 1 || birthMonth > 12) return "";
+        const asOf = params.asOf?.match(/^(\d{4})-(\d{1,2})/);
+        const now = new Date();
+        const asOfYear = asOf ? Number(asOf[1]) : now.getFullYear();
+        const asOfMonth = asOf ? Number(asOf[2]) : now.getMonth() + 1;
+        // 按月份差取整，忽略具体日期，符合“不用太准”的要求
+        const months = (asOfYear - birthYear) * 12 + (asOfMonth - birthMonth);
+        if (months < 0) return "";
+        return String(Math.floor(months / 12));
       }
 
       default:
@@ -216,35 +311,4 @@ export function aggregateValues(values: string[], config: SharedSlotConfig): str
     return String(Number.isInteger(sum) ? sum : sum.toFixed(2));
   }
   return values.join(config.separator ?? "");
-}
-
-export function previewTransform(payload: PreviewTransformPayload): { Results: Record<string, string[]> } {
-  const results: Record<string, string[]> = {};
-
-  try {
-    for (const [targetId, nodes] of Object.entries(payload.Mappings)) {
-      if (!nodes || nodes.length === 0) {
-        continue;
-      }
-
-      const config = payload.SlotConfigs?.[targetId] || { type: "JOIN" as const, separator: "" };
-
-      results[targetId] = (payload.SourceSamples || []).map((row) => {
-        try {
-          const values = nodes.map((node) => {
-            const colIndex = parseInt(node.sourceId.replace("src-", ""), 10);
-            const rawValue = row.DataList?.[colIndex] ?? "";
-            return applyPipeline(rawValue, node.steps || []);
-          });
-          return aggregateValues(values, config);
-        } catch {
-          return "";
-        }
-      });
-    }
-  } catch {
-    return { Results: {} };
-  }
-
-  return { Results: results };
 }

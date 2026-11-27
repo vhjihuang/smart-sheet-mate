@@ -2,6 +2,61 @@ import { describe, it, expect } from 'vitest';
 import { applyStep } from '../../shared/transform';
 import type { SharedTransformStep } from '../../shared/transform';
 
+describe('ID_BIRTHDATE 转换', () => {
+  it('应从 18 位身份证号提取出生日期', () => {
+    const step: SharedTransformStep = {
+      type: 'ID_BIRTHDATE',
+      params: {},
+    };
+    expect(applyStep('450881201112016258', step)).toBe('2011-12-01');
+    expect(applyStep('45088120111201625X', step)).toBe('2011-12-01');
+  });
+
+  it('应支持 15 位旧身份证号与自定义格式', () => {
+    const step: SharedTransformStep = {
+      type: 'ID_BIRTHDATE',
+      params: { toFormat: 'YYYY年MM月DD日' },
+    };
+    expect(applyStep('450881991201625', step)).toBe('1999年12月01日');
+  });
+
+  it('非身份证号应返回空值，避免把证件号写进日期列', () => {
+    const step: SharedTransformStep = {
+      type: 'ID_BIRTHDATE',
+      params: {},
+    };
+    expect(applyStep('12345', step)).toBe('');
+    expect(applyStep('', step)).toBe('');
+  });
+});
+
+describe('ID_AGE 转换', () => {
+  it('应按月份差计算周岁并忽略具体日期', () => {
+    const step: SharedTransformStep = {
+      type: 'ID_AGE',
+      params: { asOf: '2026-11-24' },
+    };
+    expect(applyStep('450881201112016258', step)).toBe('14');
+    expect(applyStep('450881201112016258', { type: 'ID_AGE', params: { asOf: '2026-12-01' } }))
+      .toBe('15');
+  });
+
+  it('缺少基准日期时使用当天，非法身份证返回空', () => {
+    const step: SharedTransformStep = { type: 'ID_AGE', params: {} };
+    expect(applyStep('450881201112016258', step)).toMatch(/^\d{2}$/);
+    expect(applyStep('abc', step)).toBe('');
+  });
+
+  it('省略 params 时仍应派生，不能把身份证原值透传', () => {
+    expect(applyStep('450881201206227414', { type: 'ID_BIRTHDATE' } as SharedTransformStep))
+      .toBe('2012-06-22');
+    expect(applyStep('450881201206227414', { type: 'ID_AGE', params: { asOf: '2026-11-25' } } as SharedTransformStep))
+      .toBe('14');
+    expect(applyStep('450881201206227414', { type: 'ID_AGE' } as SharedTransformStep))
+      .toMatch(/^\d{2}$/);
+  });
+});
+
 describe('DATE_FORMAT 转换', () => {
   it('应替换所有 MM 占位符', () => {
     const step: SharedTransformStep = {
