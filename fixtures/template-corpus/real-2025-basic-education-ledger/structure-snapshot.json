@@ -1,0 +1,70 @@
+{
+  "version": 1,
+  "container": "OOXML-XLSX",
+  "sha256": "dfa4840a1db54d3e8620744b6e556aefe1774fe18ffce9a00d76b627e88fd0c1",
+  "entryCount": 18,
+  "sheets": [
+    {
+      "index": 0,
+      "name": "导出摘要",
+      "state": "visible",
+      "usedRange": "B3:D16",
+      "mergeCount": 1,
+      "formulaCells": []
+    },
+    {
+      "index": 1,
+      "name": "学生台账（基教）",
+      "state": "visible",
+      "usedRange": "A1:AB70",
+      "mergeCount": 0,
+      "formulaCells": []
+    },
+    {
+      "index": 2,
+      "name": "填表说明",
+      "state": "visible",
+      "usedRange": "A1:E87",
+      "mergeCount": 1,
+      "formulaCells": []
+    },
+    {
+      "index": 3,
+      "name": "注意事项（经验总结）",
+      "state": "visible",
+      "usedRange": "A1:E20",
+      "mergeCount": 0,
+      "formulaCells": []
+    },
+    {
+      "index": 4,
+      "name": "从身份证号提取出生年月日测算出学龄",
+      "state": "visible",
+      "usedRange": "A1:E10",
+      "mergeCount": 0,
+      "formulaCells": [
+        {
+          "address": "B2",
+          "formula": "MID(A2,7,8)"
+        },
+        {
+          "address": "C2",
+          "formula": "(20250831-B2)/10000"
+        }
+      ]
+    }
+  ],
+  "componentSha256": {
+    "xl/workbook.xml": "265b5e4acf94d88eabbe5c9a8686d3881a4cac21e3affc26b89d8ff9154e2561",
+    "xl/_rels/workbook.xml.rels": "eeb78e82a5c1cfe3a837360b34eeef1fc9212ce75a6ee0f6bd9066c3960666fe",
+    "xl/worksheets/sheet1.xml": "0be6f20674f2722e859c9060d606302f72c25cd758d8a903b4ebdf6da6a40681",
+    "xl/worksheets/sheet2.xml": "968d7391ebd342d08e62d11f8c2575d3526a3661cd3585f0b01c67c750471922",
+    "xl/worksheets/sheet3.xml": "3b5f82902d2eecf531509a72cd40f9ff1a5a591cd2a903f9aeb37f06a2e08b2b",
+    "xl/worksheets/sheet4.xml": "8dc4a94a54a42a2227ac9d659501520bab0368764adfeb6ed11fe3d1330f7d0b",
+    "xl/worksheets/sheet5.xml": "c12b64fcc745a3528319fc6f27a2415ffd3965d02e76888184898381c3208ea4",
+    "xl/styles.xml": "36b55b0e335bb242445efd7d2bc59c83dcdea7d74ce427f4b326d44d6409f31d",
+    "xl/sharedStrings.xml": "001621f0794c59d31f0ab8c717e13ca9f3aa07c499b8957d467ed65294133c3a",
+    "xl/drawings/drawing1.xml": "a5d48d570c0b9de16240d0be40d52231a3fcbc54747ef070eedf81d01a2dbd2e",
+    "xl/media/image1.png": "8cff03fd0ba750e37b8022a324e50f9a30dde62b9214958066bccc3fe50cc3bf"
+  }
+}

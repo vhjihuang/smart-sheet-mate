@@ -1,0 +1,71 @@
+{
+  "version": 1,
+  "source": {
+    "format": "xls",
+    "container": "OLE2-BIFF8",
+    "sheetNames": [
+      "Sheet1"
+    ],
+    "usedRange": "A1:O69",
+    "merges": [
+      "A1:O1",
+      "A2:O2"
+    ],
+    "formulaCount": 0,
+    "columnMetadataCount": 15,
+    "dataNonEmptyCellCount": 543
+  },
+  "blank": {
+    "format": "xls",
+    "container": "OLE2-BIFF8",
+    "sheetNames": [
+      "Sheet1"
+    ],
+    "usedRange": "A1:O69",
+    "merges": [
+      "A1:O1",
+      "A2:O2"
+    ],
+    "formulaCount": 0,
+    "dataNonEmptyCellCount": 0,
+    "columnMetadataCount": 15,
+    "rowRecordCount": 69,
+    "columnInfoRecordCount": 8,
+    "structureFingerprintSha256": "2e1a9543f924fd176674f3cd265e20139272fe3e0ef4f57d844158683cbc775f"
+  },
+  "partial": {
+    "format": "xls",
+    "container": "OLE2-BIFF8",
+    "sheetNames": [
+      "Sheet1"
+    ],
+    "usedRange": "A1:O69",
+    "merges": [
+      "A1:O1",
+      "A2:O2"
+    ],
+    "formulaCount": 0,
+    "syntheticDataRows": 5,
+    "dataNonEmptyCellCount": 70,
+    "columnMetadataCount": 15,
+    "rowRecordCount": 69,
+    "columnInfoRecordCount": 8,
+    "structureFingerprintSha256": "2e1a9543f924fd176674f3cd265e20139272fe3e0ef4f57d844158683cbc775f"
+  },
+  "comparison": {
+    "fixedRowsValueMatch": true,
+    "visibleLayoutReviewed": true,
+    "visibleLayoutMatch": true,
+    "rowMetadataMatch": true,
+    "columnMetadataMatch": true,
+    "selectedStructureFingerprintMatch": true,
+    "originalSensitiveValueLeakCount": 0,
+    "acceptedAsAnonymizedCorpusFixture": true,
+    "acceptedForProductXlsExportEvidence": false,
+    "knownIntentionalDifferences": [
+      "Data cell value records are replaced with BLANK, LABEL, or NUMBER records.",
+      "Unused source shared-string bytes are anonymized in place.",
+      "INDEX and DBCELL acceleration records are removed because cell record offsets changed."
+    ]
+  }
+}

@@ -1,0 +1,208 @@
+{
+  "version": 1,
+  "templateRole": "filled-real-template-with-blank-and-partial-derived-fixtures",
+  "format": "xls",
+  "sheet": {
+    "name": "Sheet1",
+    "usedRange": "A1:N71",
+    "fixedRows": {
+      "start": 1,
+      "end": 5
+    },
+    "headerRows": {
+      "start": 5,
+      "end": 5
+    },
+    "dataRows": {
+      "start": 6,
+      "end": 71,
+      "visibleRowCount": 66,
+      "reservationByColumns": {
+        "A": {
+          "start": 6,
+          "end": 20,
+          "capacity": 15
+        },
+        "B:M": {
+          "start": 6,
+          "end": 71,
+          "capacity": 66
+        },
+        "N": {
+          "start": 6,
+          "end": 20,
+          "capacity": 15
+        }
+      }
+    },
+    "merges": [
+      "A2:N2",
+      "A3:N3",
+      "A4:N4"
+    ],
+    "fixedValues": [
+      [
+        "附件：",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        ""
+      ],
+      [
+        "注：1.学校名称要与教育事业统计名称一致\n2.乡镇中心小学统一汇总所属辖区小学及分校数据为一个excel表格再报送，乡镇中心幼儿园负责汇总所属辖区幼儿园（含民办幼儿园）数据为一个excel表格再报送\n3.10月24日前将此表报送。公办中小学数据报送至基教股邮箱：gpjjg3386466@126.com，幼儿园、民办学校及市一职数据报送至成教中心邮箱：gpcjb3384673@163.com\n4.各校要认真核准所填报的内容是否准确，以免要重复填报。（特别是学生姓名、身份证号、性别列）",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        ""
+      ],
+      [
+        "2025年秋季期桂平市在校生信息登记表",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        ""
+      ],
+      [
+        "填报单位：                     填报人：                   联系方式：                    填报日期：   年  月  日",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        ""
+      ],
+      [
+        "序号",
+        "学校名称\n（与教育事业统计名称一致）",
+        "学校类型\n幼儿园/小学/初中/高中/中职",
+        "学校所属乡镇（市直）\nXX镇/XX乡/市直学校/民办学校",
+        "所在年级班级（全称：如20XX年级XX班）",
+        "学生姓名",
+        "18位身份证号码",
+        "性别",
+        "户籍住址",
+        "现居住地址",
+        "家长姓名",
+        "联系电话",
+        "班主任姓名",
+        "备注"
+      ]
+    ]
+  },
+  "scenarios": {
+    "blank": {
+      "existingDataRows": 0,
+      "writeStartRow": 6,
+      "safeCapacityForAllColumns": 15,
+      "safeCapacityForColumnsBThroughM": 66,
+      "expectedDecision": "allow"
+    },
+    "partial": {
+      "existingDataRows": 5,
+      "occupiedRows": {
+        "start": 6,
+        "end": 10
+      },
+      "nextBlankRow": 11,
+      "safeAppendCapacityForAllColumns": 10,
+      "safeAppendCapacityForColumnsBThroughM": 61,
+      "expectedDecisionForRow6": "block-overwrite",
+      "expectedDecisionForRow11": "allow-append",
+      "expectedDecisionForA21": "block-not-reserved",
+      "expectedDecisionForB21": "allow-append",
+      "rows": [
+        [1, "测试学校", "初中", "测试镇", "2024年级5班", "测试学生甲", "990000201201010011", "男", "测试省测试市示例路1号", "测试市测试区示例街1号", "测试家长甲", "19000000001", "测试教师甲", "虚构测试数据"],
+        [2, "测试学校", "初中", "测试镇", "2024年级5班", "测试学生乙", "990000201202020022", "女", "测试省测试市示例路2号", "测试市测试区示例街2号", "测试家长乙", "19000000002", "测试教师乙", "虚构测试数据"],
+        [3, "测试学校", "初中", "测试镇", "2024年级5班", "测试学生丙", "990000201203030033", "男", "测试省测试市示例路3号", "测试市测试区示例街3号", "测试家长丙", "19000000003", "测试教师丙", "虚构测试数据"],
+        [4, "测试学校", "初中", "测试镇", "2024年级5班", "测试学生丁", "990000201204040044", "女", "测试省测试市示例路4号", "测试市测试区示例街4号", "测试家长丁", "19000000004", "测试教师丁", "虚构测试数据"],
+        [5, "测试学校", "初中", "测试镇", "2024年级5班", "测试学生戊", "990000201205050055", "男", "测试省测试市示例路5号", "测试市测试区示例街5号", "测试家长戊", "19000000005", "测试教师戊", "虚构测试数据"]
+      ]
+    }
+  },
+  "columns": [
+    { "target": "A", "header": "序号", "expectedType": "number" },
+    { "target": "B", "header": "学校名称\n（与教育事业统计名称一致）", "expectedType": "text" },
+    { "target": "C", "header": "学校类型\n幼儿园/小学/初中/高中/中职", "expectedType": "text" },
+    { "target": "D", "header": "学校所属乡镇（市直）\nXX镇/XX乡/市直学校/民办学校", "expectedType": "text" },
+    { "target": "E", "header": "所在年级班级（全称：如20XX年级XX班）", "expectedType": "text" },
+    { "target": "F", "header": "学生姓名", "expectedType": "text" },
+    { "target": "G", "header": "18位身份证号码", "expectedType": "force-text" },
+    { "target": "H", "header": "性别", "expectedType": "text" },
+    { "target": "I", "header": "户籍住址", "expectedType": "text" },
+    { "target": "J", "header": "现居住地址", "expectedType": "text" },
+    { "target": "K", "header": "家长姓名", "expectedType": "text" },
+    { "target": "L", "header": "联系电话", "expectedType": "force-text" },
+    { "target": "M", "header": "班主任姓名", "expectedType": "text" },
+    { "target": "N", "header": "备注", "expectedType": "text" }
+  ],
+  "preservation": {
+    "sameExtension": true,
+    "sameContainer": "OLE2-BIFF8",
+    "sameSheetNames": true,
+    "sameUsedRange": true,
+    "sameMerges": true,
+    "fixedRowsUnchanged": true,
+    "unknownStructuresMustBePreserved": true
+  },
+  "privacy": {
+    "containsOriginalPersonalData": false,
+    "partialFixtureUsesSyntheticDataOnly": true
+  },
+  "acceptance": {
+    "status": "accepted",
+    "acceptedAsAnonymizedCorpusFixture": true,
+    "countsAsProductXlsExportEvidence": false,
+    "limitation": "The corpus fixture is evidence only after the application exporter is run against it."
+  },
+  "biff": {
+    "rowRecordCount": 71,
+    "columnInfoRecordCount": 12,
+    "columnMetadataCount": 14,
+    "structureFingerprintRecordIds": [
+      "0x0208",
+      "0x007d",
+      "0x00e5",
+      "0x001d",
+      "0x023e",
+      "0x0026",
+      "0x0027",
+      "0x0028",
+      "0x0029"
+    ],
+    "structureFingerprintSha256": "8a6cbe15634ccc5ac9f1d4aa7385e08b56f62ff0c52f2a95fbe21dd27955a29b"
+  }
+}

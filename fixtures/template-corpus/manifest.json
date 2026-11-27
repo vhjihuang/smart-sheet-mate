@@ -1,0 +1,86 @@
+{
+  "version": 1,
+  "contract": "docs/template-adaptation-contract.md",
+  "coverage": {
+    "covered": [
+      "single-sheet",
+      "multiple-real-biff8-layouts",
+      "title-and-instruction-rows",
+      "merged-title",
+      "preallocated-blank-data-rows",
+      "partially-filled-data-rows",
+      "row-column-and-cell-styles",
+      "text-identifiers",
+      "ordinary-numbers",
+      "date-shaped-text",
+      "multi-sheet",
+      "multi-row-header",
+      "example-row",
+      "formulas",
+      "numbers-exported-xlsx"
+    ],
+    "notRepresentedNonBlocking": [
+      "hidden-sheet",
+      "data-validation",
+      "conditional-formatting",
+      "only-first-data-row-preallocated",
+      "no-data-rows-preallocated",
+      "mixed-format-target-column",
+      "currency",
+      "percentage",
+      "true-excel-date-time",
+      "protected-workbook",
+      "macro-enabled-workbook"
+    ]
+  },
+  "cases": [
+    {
+      "id": "real-2026-summary-blank",
+      "origin": "anonymized-real-template",
+      "status": "accepted",
+      "template": "real-2026-summary/template-blank.xls",
+      "expected": "real-2026-summary/expected.json",
+      "scenario": "blank",
+      "countsAsAcceptedRealTemplate": true
+    },
+    {
+      "id": "real-2026-summary-partial",
+      "origin": "anonymized-real-template",
+      "status": "accepted",
+      "template": "real-2026-summary/template-partial.xls",
+      "expected": "real-2026-summary/expected.json",
+      "scenario": "partial",
+      "countsAsAcceptedRealTemplate": true
+    },
+    {
+      "id": "real-2025-registration-blank",
+      "origin": "anonymized-real-template",
+      "status": "accepted",
+      "template": "real-2025-registration/template-blank.xls",
+      "expected": "real-2025-registration/expected.json",
+      "scenario": "blank",
+      "countsAsAcceptedRealTemplate": true
+    },
+    {
+      "id": "real-2025-registration-partial",
+      "origin": "anonymized-real-template",
+      "status": "accepted",
+      "template": "real-2025-registration/template-partial.xls",
+      "expected": "real-2025-registration/expected.json",
+      "scenario": "partial",
+      "countsAsAcceptedRealTemplate": true
+    },
+    {
+      "id": "real-2025-basic-education-ledger",
+      "origin": "anonymized-real-template-exported-from-numbers",
+      "status": "accepted",
+      "template": "real-2025-basic-education-ledger/template.xlsx",
+      "expected": "real-2025-basic-education-ledger/expected.json",
+      "structureSnapshot": "real-2025-basic-education-ledger/structure-snapshot.json",
+      "scenario": "blank-multi-sheet",
+      "countsAsAcceptedRealTemplate": true,
+      "countsAsProductXlsxExportEvidence": true,
+      "countsAsOriginalExcelFidelityEvidence": false
+    }
+  ]
+}

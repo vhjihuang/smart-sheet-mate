@@ -1,0 +1,269 @@
+{
+  "version": 1,
+  "templateRole": "partially-filled-target-template",
+  "format": "xls",
+  "sheet": {
+    "name": "Sheet1",
+    "usedRange": "A1:O69",
+    "fixedRows": {
+      "start": 1,
+      "end": 3
+    },
+    "headerRows": {
+      "start": 3,
+      "end": 3
+    },
+    "dataRows": {
+      "start": 4,
+      "end": 69,
+      "visibleRowCount": 66,
+      "reservationByColumns": {
+        "A": {
+          "start": 4,
+          "end": 18,
+          "capacity": 15
+        },
+        "B:N": {
+          "start": 4,
+          "end": 69,
+          "capacity": 66
+        },
+        "O": {
+          "start": 4,
+          "end": 18,
+          "capacity": 15
+        }
+      }
+    },
+    "merges": [
+      "A1:O1",
+      "A2:O2"
+    ],
+    "fixedValues": [
+      [
+        "2026年春季期桂平市在校生信息登记表",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        ""
+      ],
+      [
+        "填报单位：                     填报人：                   联系方式：                    填报日期：   年  月  日",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        ""
+      ],
+      [
+        "序号",
+        "所在年级班级（全称：如20XX年级XX班）",
+        "学生姓名",
+        "18位身份证号码",
+        "性别",
+        "汉族",
+        "学籍号\n（G+身份证号）",
+        "出生年月日",
+        "年龄",
+        "",
+        "户籍住址",
+        "现居住地址",
+        "家长姓名",
+        "联系电话",
+        "备注"
+      ]
+    ]
+  },
+  "scenarios": {
+    "blank": {
+      "existingDataRows": 0,
+      "writeStartRow": 4,
+      "safeCapacityForAllColumns": 15,
+      "safeCapacityForColumnsBThroughN": 66,
+      "expectedDecision": "allow"
+    },
+    "partial": {
+      "existingDataRows": 5,
+      "occupiedRows": {
+        "start": 4,
+        "end": 8
+      },
+      "nextBlankRow": 9,
+      "safeAppendCapacityForAllColumns": 10,
+      "safeAppendCapacityForColumnsBThroughN": 61,
+      "expectedDecisionForRow4": "block-overwrite",
+      "expectedDecisionForRow9": "allow-append",
+      "expectedDecisionForA19": "block-not-reserved",
+      "expectedDecisionForB19": "allow-append",
+      "rows": [
+        [1, "2024年级5班", "测试学生甲", "990000201201010011", "男", "汉族", "G990000201201010011", "2012-01-01", 14, "", "测试省测试市示例路1号", "测试市测试区示例街1号", "测试家长甲", "19000000001", "虚构测试数据"],
+        [2, "2024年级5班", "测试学生乙", "990000201202020022", "女", "汉族", "G990000201202020022", "2012-02-02", 14, "", "测试省测试市示例路2号", "测试市测试区示例街2号", "测试家长乙", "19000000002", "虚构测试数据"],
+        [3, "2024年级5班", "测试学生丙", "990000201203030033", "男", "壮族", "G990000201203030033", "2012-03-03", 14, "", "测试省测试市示例路3号", "测试市测试区示例街3号", "测试家长丙", "19000000003", "虚构测试数据"],
+        [4, "2024年级5班", "测试学生丁", "990000201204040044", "女", "汉族", "G990000201204040044", "2012-04-04", 14, "", "测试省测试市示例路4号", "测试市测试区示例街4号", "测试家长丁", "19000000004", "虚构测试数据"],
+        [5, "2024年级5班", "测试学生戊", "990000201205050055", "男", "汉族", "G990000201205050055", "2012-05-05", 14, "", "测试省测试市示例路5号", "测试市测试区示例街5号", "测试家长戊", "19000000005", "虚构测试数据"]
+      ]
+    }
+  },
+  "columns": [
+    {
+      "target": "A",
+      "header": "序号",
+      "source": "A",
+      "sourceHeader": "序号",
+      "decision": "direct"
+    },
+    {
+      "target": "B",
+      "header": "所在年级班级",
+      "source": "E",
+      "sourceHeader": "所在年级班级",
+      "decision": "direct"
+    },
+    {
+      "target": "C",
+      "header": "学生姓名",
+      "source": "F",
+      "sourceHeader": "学生姓名",
+      "decision": "direct-text"
+    },
+    {
+      "target": "D",
+      "header": "18位身份证号码",
+      "source": "G",
+      "sourceHeader": "18位身份证号码",
+      "decision": "direct-force-text"
+    },
+    {
+      "target": "E",
+      "header": "性别",
+      "source": "H",
+      "sourceHeader": "性别",
+      "decision": "direct-text"
+    },
+    {
+      "target": "F",
+      "header": "汉族",
+      "source": null,
+      "sourceHeader": null,
+      "decision": "requires-user-mapping"
+    },
+    {
+      "target": "G",
+      "header": "学籍号",
+      "source": null,
+      "sourceHeader": null,
+      "decision": "requires-user-mapping-force-text"
+    },
+    {
+      "target": "H",
+      "header": "出生年月日",
+      "source": "G",
+      "sourceHeader": "18位身份证号码",
+      "decision": "derive-from-id-review-required"
+    },
+    {
+      "target": "I",
+      "header": "年龄",
+      "source": "G",
+      "sourceHeader": "18位身份证号码",
+      "decision": "derive-from-id-review-required"
+    },
+    {
+      "target": "J",
+      "header": "",
+      "source": null,
+      "sourceHeader": null,
+      "decision": "do-not-write"
+    },
+    {
+      "target": "K",
+      "header": "户籍住址",
+      "source": "I",
+      "sourceHeader": "户籍住址",
+      "decision": "direct-text"
+    },
+    {
+      "target": "L",
+      "header": "现居住地址",
+      "source": "J",
+      "sourceHeader": "现居住地址",
+      "decision": "direct-text"
+    },
+    {
+      "target": "M",
+      "header": "家长姓名",
+      "source": "K",
+      "sourceHeader": "家长姓名",
+      "decision": "direct-text"
+    },
+    {
+      "target": "N",
+      "header": "联系电话",
+      "source": "L",
+      "sourceHeader": "联系电话",
+      "decision": "direct-force-text"
+    },
+    {
+      "target": "O",
+      "header": "备注",
+      "source": "N",
+      "sourceHeader": "备注",
+      "decision": "direct-text"
+    }
+  ],
+  "preservation": {
+    "sameExtension": true,
+    "sameContainer": "OLE2-BIFF8",
+    "sameSheetNames": true,
+    "sameUsedRange": true,
+    "sameMerges": true,
+    "fixedRowsUnchanged": true,
+    "unknownStructuresMustBePreserved": true
+  },
+  "privacy": {
+    "containsOriginalPersonalData": false,
+    "partialFixtureUsesSyntheticDataOnly": true
+  },
+  "acceptance": {
+    "status": "accepted",
+    "acceptedAsAnonymizedCorpusFixture": true,
+    "countsAsProductXlsExportEvidence": false,
+    "limitation": "The corpus builder proves direct BIFF fixture anonymization, not that the application's export path supports .xls."
+  },
+  "biff": {
+    "rowRecordCount": 69,
+    "columnInfoRecordCount": 8,
+    "columnMetadataCount": 15,
+    "structureFingerprintRecordIds": [
+      "0x0208",
+      "0x007d",
+      "0x00e5",
+      "0x001d",
+      "0x023e",
+      "0x0026",
+      "0x0027",
+      "0x0028",
+      "0x0029"
+    ],
+    "structureFingerprintSha256": "2e1a9543f924fd176674f3cd265e20139272fe3e0ef4f57d844158683cbc775f"
+  }
+}

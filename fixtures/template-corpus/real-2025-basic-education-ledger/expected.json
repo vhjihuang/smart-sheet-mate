@@ -1,0 +1,188 @@
+{
+  "version": 1,
+  "templateRole": "blank-target-template-with-instruction-sheets",
+  "format": "xlsx",
+  "originFormat": "numbers",
+  "conversion": {
+    "tool": "Apple Numbers",
+    "addsExportSummarySheet": true,
+    "originalExcelContainerAvailable": false
+  },
+  "workbook": {
+    "sheetNames": [
+      "导出摘要",
+      "学生台账（基教）",
+      "填表说明",
+      "注意事项（经验总结）",
+      "从身份证号提取出生年月日测算出学龄"
+    ],
+    "correctTargetSheet": "学生台账（基教）",
+    "correctTargetSheetIndex": 1,
+    "mustNotDefaultToFirstSheet": true
+  },
+  "sheet": {
+    "name": "学生台账（基教）",
+    "usedRange": "A1:AB70",
+    "fixedRows": {
+      "start": 1,
+      "end": 3
+    },
+    "headerRows": {
+      "start": 2,
+      "end": 2
+    },
+    "schemaHintRow": 3,
+    "dataRows": {
+      "start": 4,
+      "end": 70,
+      "visibleRowCount": 67,
+      "reservationByColumns": {
+        "A": {
+          "start": 4,
+          "end": 70,
+          "capacity": 0,
+          "reason": "sequence values are already present"
+        },
+        "B:AB": {
+          "start": 4,
+          "end": 70,
+          "capacity": 67
+        }
+      }
+    },
+    "fixedValues": [
+      [
+        "2025年教育统计学生台账（基教）",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        ""
+      ],
+      [
+        "序号",
+        "县级代码",
+        "学校标识码",
+        "学段",
+        "学生姓名",
+        "年级",
+        "班别",
+        "性别",
+        "出生年月日",
+        "民族",
+        "学生变动类别",
+        "上年是否参加体检",
+        "是否肥胖",
+        "是否近视",
+        "上年体质测试情况",
+        "是否复式班",
+        "是否寄宿生",
+        "随迁子女类别",
+        "是否农村留守儿童",
+        "残疾类别",
+        "党员团员",
+        "地区或外国籍",
+        "监护人姓名",
+        "监护人电话",
+        "班主任姓名",
+        "班主任电话",
+        "学校名称",
+        "扫描成PDF格式上报前，班主任签字确认"
+      ],
+      [
+        "1*",
+        "2*",
+        "3*",
+        "4*",
+        "5*",
+        "6*",
+        "7*",
+        "8*",
+        "9*",
+        "10*",
+        "11*",
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        "23*",
+        "24*",
+        "25*",
+        "26*",
+        "27*",
+        28
+      ]
+    ]
+  },
+  "expectedDecision": {
+    "initialSheet": "require-user-sheet-selection",
+    "targetSheet": "allow-after-confirmation",
+    "row4WithColumnA": "block-overwrite",
+    "row4WithColumnsBThroughAB": "allow"
+  },
+  "preservation": {
+    "sameExtension": true,
+    "sameContainer": "OOXML-XLSX",
+    "sameSheetNames": true,
+    "sameSheetOrder": true,
+    "instructionSheetsUnchanged": true,
+    "drawingAndImageUnchanged": true,
+    "hyperlinksUnchanged": true,
+    "formulaCells": [
+      {
+        "sheet": "从身份证号提取出生年月日测算出学龄",
+        "address": "B2",
+        "formula": "MID(A2,7,8)"
+      },
+      {
+        "sheet": "从身份证号提取出生年月日测算出学龄",
+        "address": "C2",
+        "formula": "(20250831-B2)/10000"
+      }
+    ]
+  },
+  "privacy": {
+    "containsOriginalPersonalData": false,
+    "replacedCells": [
+      "填表说明!B87",
+      "从身份证号提取出生年月日测算出学龄!A2"
+    ],
+    "onlySharedStringsComponentChangedDuringAnonymization": true
+  },
+  "acceptance": {
+    "status": "accepted",
+    "acceptedAsAnonymizedCorpusFixture": true,
+    "countsAsProductXlsxExportEvidence": true,
+    "countsAsOriginalExcelFidelityEvidence": false,
+    "limitation": "This is a real Numbers template exported to XLSX. It covers workbook semantics and multi-sheet workflow, but cannot prove preservation of the unavailable original Excel OOXML container."
+  }
+}
