@@ -32,6 +32,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
   Chat_Reset: (params: IpcPayload) =>
     ipcRenderer.invoke('chat:reset', params),
 
+  Chat_Cancel: (params: IpcPayload) =>
+    ipcRenderer.invoke('chat:cancel', params),
+
   // ── 任务状态 ──
   Task_Get: (params: IpcPayload) =>
     ipcRenderer.invoke('task:get', params),
@@ -47,6 +50,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
 
   Task_Workspace: (params: IpcPayload) =>
     ipcRenderer.invoke('task:workspace', params),
+
+  Task_OpenOutput: (params: IpcPayload) =>
+    ipcRenderer.invoke('task:openOutput', params),
 
   Task_GetMatchContext: (params: IpcPayload) =>
     ipcRenderer.invoke('task:getMatchContext', params),

@@ -1,7 +1,8 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, shell } from 'electron';
 import * as path from 'path';
 import { selectSourceFile, loadTemplateFile } from './services/excelReader';
 import {
+  cancelChatSession,
   sendChatMessage,
   resetChatSession,
   closeChatEngine,
@@ -449,6 +450,18 @@ ipcMain.handle('task:workspace', async (event, params: { taskId: string }) => {
   return getWorkspaceService().read(params.taskId);
 });
 
+/** 导出后直接打开文件，或到文件夹里定位；路径由主进程按“打开现有文件”的用途调用 */
+ipcMain.handle('task:openOutput', async (event, params: { filePath: string; reveal?: boolean }) => {
+  void event;
+  if (!params?.filePath) return { ok: false, error: '文件路径为空' };
+  if (params.reveal) {
+    shell.showItemInFolder(params.filePath);
+    return { ok: true };
+  }
+  const message = await shell.openPath(params.filePath);
+  return message ? { ok: false, error: message } : { ok: true };
+});
+
 ipcMain.handle('task:getMatchContext', async (event, params: { taskId: string }) => {
   void event;
   const workspace = await getWorkspaceService().read(params.taskId);
@@ -830,6 +843,11 @@ ipcMain.handle('chat:reset', async (event, params: { sessionId: string }) => {
   void event;
   resetChatSession(params.sessionId);
   return { Status: 1 };
+});
+
+ipcMain.handle('chat:cancel', async (event, params: { sessionId: string }) => {
+  void event;
+  return { ok: cancelChatSession(params.sessionId) };
 });
 
 // ══════════════════════════════════════════

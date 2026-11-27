@@ -40,6 +40,9 @@ interface ChatSession {
 
 const sessions = new Map<string, ChatSession>();
 
+/** 正在跑的轮次，用户点“停止生成”时用来中断流式请求 */
+const activeTurns = new Map<string, AbortController>();
+
 const getSession = (sessionId: string): ChatSession => {
   const existing = sessions.get(sessionId);
   if (existing) return existing;
@@ -113,6 +116,7 @@ const runTurn = async (
   session: ChatSession,
   emit: Emit,
   hooks?: ChatRuntimeHooks,
+  signal?: AbortSignal,
 ): Promise<void> => {
   const model = createLlmModel(loadLlmConfig());
 
@@ -124,6 +128,7 @@ const runTurn = async (
     // streamText 默认只跑一步工具循环，读结构 → 判断 → 出计划需要多步串起来
     stopWhen: isStepCount(10),
     messages: session.messages,
+    abortSignal: signal,
   });
 
   for await (const part of result.fullStream) {
@@ -155,15 +160,27 @@ const runTurn = async (
 };
 
 const guardedRunTurn = async (
+  sessionId: string,
   session: ChatSession,
   emit: Emit,
-  hooks?: ChatRuntimeHooks,
+  hooks: ChatRuntimeHooks | undefined,
+  controller: AbortController,
 ): Promise<void> => {
+  let cancelled = false;
   try {
-    await runTurn(session, emit, hooks);
+    await runTurn(session, emit, hooks, controller.signal);
   } catch (error) {
-    emit({ type: 'error', message: friendlyChatError(error) });
+    // 用户主动停止不算报错，只是这轮没有结果
+    cancelled = controller.signal.aborted;
+    if (!cancelled) emit({ type: 'error', message: friendlyChatError(error) });
   } finally {
+    activeTurns.delete(sessionId);
+    if (cancelled) {
+      // 回滚这一轮的用户消息，重试时不会把同一句话发两遍
+      const last = session.messages[session.messages.length - 1];
+      if (last?.role === 'user') session.messages.pop();
+    }
+    // 无论成功、失败还是取消都发 done，前端据此解除 busy 和运行中状态
     emit({ type: 'done' });
   }
 };
@@ -216,9 +233,21 @@ export const sendChatMessage = async (
     session.messages.push(...history);
   }
   session.messages.push({ role: 'user', content: text });
-  await guardedRunTurn(session, emit, hooks);
+  const controller = new AbortController();
+  activeTurns.set(sessionId, controller);
+  await guardedRunTurn(sessionId, session, emit, hooks, controller);
+};
+
+/** 中断当前轮次；返回 false 表示没有正在跑的请求 */
+export const cancelChatSession = (sessionId: string): boolean => {
+  const controller = activeTurns.get(sessionId);
+  if (!controller) return false;
+  controller.abort();
+  return true;
 };
 
 export const resetChatSession = (sessionId: string): void => {
+  activeTurns.get(sessionId)?.abort();
+  activeTurns.delete(sessionId);
   sessions.delete(sessionId);
 };
