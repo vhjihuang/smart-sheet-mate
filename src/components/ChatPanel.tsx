@@ -1,0 +1,1017 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Check, Eye, FileSpreadsheet, Loader2, MessageSquare, Send, Settings, Users, Wrench, X, XCircle } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { ExportPlanDialog } from "@/components/ExportPlanDialog";
+import { SheetPreviewDialog } from "@/components/SheetPreviewDialog";
+import { showToast } from "@/utils/toast";
+import type { SheetPreviewSnapshot } from "../../shared/sheetPreview";
+import type {
+  ExportMapping,
+  ExportPlan,
+  ExportRequest,
+  ExportResult,
+  MatchContext,
+  MatchKeyPlan,
+  MatchSummary,
+  MatchWorkbenchRequest,
+  TaskMessageView,
+} from "@/types";
+
+/** 主进程推来的流式事件 */
+type ChatEvent =
+  | { type: "text-delta"; text: string }
+  | { type: "tool-call"; toolCallId: string; toolName: string; input: unknown }
+  | { type: "tool-result"; toolCallId: string; toolName: string; output: unknown }
+  | { type: "done" }
+  | { type: "error"; message: string };
+
+type ChatItem =
+  | { id: string; kind: "user"; text: string; files?: string[] }
+  | { id: string; kind: "assistant"; text: string }
+  | { id: string; kind: "tool"; toolName: string; input: unknown; output?: unknown; running: boolean }
+  | { id: string; kind: "error"; text: string };
+
+interface LlmConfigView {
+  providerId: string;
+  baseURL: string;
+  model: string;
+  hasApiKey: boolean;
+  presets: Array<{ id: string; label: string; baseURL: string; model: string }>;
+  configPath: string;
+}
+
+const createId = () => crypto.randomUUID();
+
+const TOOL_LABELS: Record<string, string> = {
+  get_template_structure: "读取模板结构",
+  get_source_columns: "读取源文件结构",
+  inspect_export_plan: "生成填入计划",
+  inspect_match_keys: "检查匹配键",
+  preview_student_match: "预览学生匹配",
+};
+
+const TASK_STATUS_LABELS: Record<string, string> = {
+  CREATED: "已创建",
+  FILES_SELECTED: "已选文件",
+  ANALYZING: "分析中",
+  PLANNING: "生成计划",
+  EXECUTING: "执行中",
+  VERIFYING: "校验中",
+  WAITING_FOR_USER: "等待你处理",
+  READY_FOR_REVIEW: "计划待确认",
+  WAITING_FOR_EXPORT: "待导出",
+  EXPORTED: "已导出",
+  FAILED: "失败",
+  CANCELLED: "已取消",
+  INTERRUPTED: "已中断",
+};
+
+const toMatchRequest = (raw: unknown): MatchWorkbenchRequest | null => {
+  if (!raw || typeof raw !== "object") return null;
+  const value = raw as Record<string, unknown>;
+  if (typeof value.sourcePath !== "string" || typeof value.templatePath !== "string") return null;
+  if (!Array.isArray(value.keys) || value.keys.length === 0) return null;
+  return {
+    input: {
+      sourcePath: value.sourcePath,
+      targetPath: value.templatePath,
+      sourceSheetIndex: Number(value.sourceSheetIndex ?? 1),
+      sourceHeaderStartRow: Number(value.sourceHeaderStartRow),
+      sourceHeaderEndRow: Number(value.sourceHeaderEndRow),
+      sourceDataStartRow: Number(value.sourceDataStartRow),
+      targetSheetIndex: Number(value.templateSheetIndex ?? 1),
+      targetHeaderStartRow: Number(value.templateHeaderStartRow),
+      targetHeaderEndRow: Number(value.templateHeaderEndRow),
+      targetDataStartRow: Number(value.templateDataStartRow),
+    },
+    keys: value.keys as MatchKeyPlan[],
+    mappings: value.mappings as ExportMapping[] | undefined,
+  };
+};
+
+/** 工具结果可能是 { content: [{ type: "text", text: "JSON" }] }，统一取出其中的 JSON */
+const readToolPayload = (output: unknown): Record<string, unknown> | null => {
+  if (!output || typeof output !== "object") return null;
+  const content = (output as { content?: Array<{ type?: string; text?: string }> }).content;
+  if (Array.isArray(content)) {
+    const text = content.find((part) => part?.type === "text" && typeof part.text === "string")?.text;
+    if (text) {
+      try {
+        return JSON.parse(text) as Record<string, unknown>;
+      } catch {
+        return null;
+      }
+    }
+  }
+  return output as Record<string, unknown>;
+};
+
+/** 只显示文件名，完整路径放在 title 里 */
+const fileName = (value: string) => value.split(/[\\/]/).pop() || value;
+
+interface ToolSummary {
+  text: string;
+  failed: boolean;
+}
+
+/**
+ * 把工具结果压成一句人话。
+ * 只读界面展示用，缺失字段直接跳过，不猜内容。
+ */
+const summarizeTool = (toolName: string, output: unknown): ToolSummary => {
+  const payload = readToolPayload(output);
+  if (!payload) return { text: "", failed: false };
+  if (payload.ok === false) {
+    return { text: String(payload.error ?? "执行失败"), failed: true };
+  }
+
+  switch (toolName) {
+    case "get_template_structure": {
+      const parts: string[] = [];
+      if (payload.templateSheetName) parts.push(`目标表 ${String(payload.templateSheetName)}`);
+      const headerRows = payload.headerRows as { start: number; end: number } | null;
+      if (headerRows) {
+        parts.push(
+          headerRows.start === headerRows.end
+            ? `表头第 ${headerRows.start} 行`
+            : `表头 ${headerRows.start}–${headerRows.end} 行`,
+        );
+      }
+      const preallocated = payload.preallocated as { existingDataRowCount?: number | null } | undefined;
+      if (typeof preallocated?.existingDataRowCount === "number") {
+        parts.push(`已预留 ${preallocated.existingDataRowCount} 个数据行`);
+      }
+      const targetColumns = payload.targetColumns as unknown[] | undefined;
+      if (targetColumns?.length) parts.push(`${targetColumns.length} 列`);
+      if ((payload.profile as { matched?: boolean } | undefined)?.matched) parts.push("已有档案");
+      return { text: parts.join(" · "), failed: false };
+    }
+    case "get_source_columns": {
+      const parts: string[] = [];
+      if (payload.sourceSheetName) parts.push(String(payload.sourceSheetName));
+      if (typeof payload.dataRowCount === "number") parts.push(`${payload.dataRowCount} 行数据`);
+      const columns = payload.columns as unknown[] | undefined;
+      if (columns?.length) parts.push(`${columns.length} 列`);
+      return { text: parts.join(" · "), failed: false };
+    }
+    case "inspect_export_plan": {
+      const plan = payload.plan as {
+        writeStartRow?: number;
+        writeEndRow?: number;
+        mappedColumnCount?: number;
+      } | undefined;
+      if (payload.canExport) {
+        return {
+          text: [
+            "计划可用",
+            plan?.writeStartRow != null ? `写入第 ${plan.writeStartRow}–${plan.writeEndRow} 行` : "",
+            plan?.mappedColumnCount != null ? `${plan.mappedColumnCount} 列` : "",
+          ].filter(Boolean).join(" · "),
+          failed: false,
+        };
+      }
+      const issues = payload.issues as unknown[] | undefined;
+      return {
+        text: `计划被阻断${issues?.length ? ` · ${issues.length} 项待处理` : ""}`,
+        failed: false,
+      };
+    }
+    case "inspect_match_keys": {
+      const keys = payload.keys as unknown[] | undefined;
+      const parts: string[] = [];
+      if (keys?.length) parts.push(`${keys.length} 组匹配键`);
+      if (typeof payload.sourceRowCount === "number") {
+        parts.push(`源 ${payload.sourceRowCount} 行 / 目标 ${payload.targetRowCount ?? 0} 行`);
+      }
+      return { text: parts.join(" · "), failed: false };
+    }
+    case "preview_student_match": {
+      const summary = payload.summary as MatchSummary | undefined;
+      if (!summary) return { text: "", failed: false };
+      const handled = summary.matchedCount + summary.ambiguousCount + summary.conflictCount + summary.missingCount;
+      if (handled === 0) return { text: "没有可匹配的学生", failed: false };
+      const parts = [`对应 ${summary.matchedCount} 条`];
+      if (summary.ambiguousCount) parts.push(`歧义 ${summary.ambiguousCount}`);
+      if (summary.conflictCount) parts.push(`冲突 ${summary.conflictCount}`);
+      if (summary.missingCount) parts.push(`未匹配 ${summary.missingCount}`);
+      return { text: parts.join(" · "), failed: false };
+    }
+    case "propose_match_cell_edits": {
+      return { text: `已标记 ${Number(payload.markedRows ?? 0)} 处修改`, failed: false };
+    }
+    default:
+      return { text: "", failed: false };
+  }
+};
+
+/** 历史消息里的 JSON 字段按原样还原，解析失败时退回字符串 */
+const parseStoredJson = (value: string | null): unknown => {
+  if (!value) return undefined;
+  try {
+    return JSON.parse(value) as unknown;
+  } catch {
+    return value;
+  }
+};
+
+const toHistoryItems = (messages: TaskMessageView[]): ChatItem[] => (
+  messages.map((message) => {
+    if (message.role === "user") {
+      const files = parseStoredJson(message.filesJson);
+      return {
+        id: message.id,
+        kind: "user",
+        text: message.content,
+        files: Array.isArray(files) ? files.filter((file): file is string => typeof file === "string") : undefined,
+      };
+    }
+    if (message.role === "assistant") {
+      return { id: message.id, kind: "assistant", text: message.content };
+    }
+    if (message.role === "tool") {
+      return {
+        id: message.id,
+        kind: "tool",
+        toolName: message.toolName ?? "",
+        input: parseStoredJson(message.toolInputJson),
+        output: parseStoredJson(message.toolOutputJson),
+        running: message.status === "running",
+      };
+    }
+    return { id: message.id, kind: "error", text: message.content };
+  })
+);
+
+interface FilePickerProps {
+  label: string;
+  path: string | null;
+  loading: boolean;
+  onPick: () => void;
+  onClear: () => void;
+}
+
+const FilePicker = ({ label, path, loading, onPick, onClear }: FilePickerProps) => (
+  <div className="flex items-center gap-1.5 rounded-full border border-gray-200 bg-white px-2.5 py-1 text-xs">
+    <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600" />
+    <span className="font-medium text-gray-700">{label}</span>
+    <span
+      className={`max-w-[200px] truncate ${path ? "text-gray-600" : "text-gray-400"}`}
+      title={path ?? undefined}
+    >
+      {loading ? "读取中…" : path ? fileName(path) : "未选择"}
+    </span>
+    <button
+      type="button"
+      onClick={onPick}
+      disabled={loading}
+      className="rounded px-1 text-blue-600 hover:bg-blue-50 disabled:text-gray-300"
+    >
+      {path ? "更换" : "选择"}
+    </button>
+    {path && (
+      <button
+        type="button"
+        onClick={onClear}
+        aria-label={`清除${label}`}
+        className="text-gray-400 hover:text-gray-600"
+      >
+        <X className="h-3 w-3" />
+      </button>
+    )}
+  </div>
+);
+
+interface ChatPanelProps {
+  initialTaskId?: string | null;
+  onTaskReady?: (taskId: string) => void;
+  onTaskCleared?: () => void;
+  onOpenMatch?: (request: MatchWorkbenchRequest) => void;
+}
+
+export function ChatPanel({
+  initialTaskId = null,
+  onTaskReady,
+  onTaskCleared,
+  onOpenMatch,
+}: ChatPanelProps = {}) {
+  const [showSettings, setShowSettings] = useState(false);
+  const [items, setItems] = useState<ChatItem[]>([]);
+  const [input, setInput] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [config, setConfig] = useState<LlmConfigView | null>(null);
+  const [draft, setDraft] = useState({ providerId: "deepseek", baseURL: "", model: "", apiKey: "" });
+  // 文件入口只负责选路径，判断与映射仍由 Agent 完成
+  const [sourceFile, setSourceFile] = useState<string | null>(null);
+  const [templateFile, setTemplateFile] = useState<string | null>(null);
+  const [picking, setPicking] = useState<"source" | "template" | null>(null);
+
+  // 计划预览：inspect_export_plan 产出后即可查看；确认导出由界面发起
+  const [plan, setPlan] = useState<ExportPlan | null>(null);
+  const [exportRequest, setExportRequest] = useState<ExportRequest | null>(null);
+  const [planOpen, setPlanOpen] = useState(false);
+  const [planRestored, setPlanRestored] = useState(false);
+  const [taskStatus, setTaskStatus] = useState<string | null>(null);
+
+  // 人工纠正页：保存 preview_student_match 的请求参数，页面打开时再取完整本地结果
+  const [matchRequest, setMatchRequest] = useState<MatchWorkbenchRequest | null>(null);
+  const [matchSummary, setMatchSummary] = useState<MatchSummary | null>(null);
+
+  // 工作台直接预览工作副本，不必进入纠正页
+  const [currentTaskId, setCurrentTaskId] = useState<string | null>(initialTaskId);
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const [previewLoading, setPreviewLoading] = useState(false);
+  const [previewError, setPreviewError] = useState<string | undefined>();
+  const [previewMessage, setPreviewMessage] = useState<string | undefined>();
+  const [previewSnapshot, setPreviewSnapshot] = useState<SheetPreviewSnapshot | null>(null);
+
+  const sessionId = useRef(createId());
+  // 任务 ID 由主进程在首轮发送时创建，后续导出写回任务状态
+  const taskIdRef = useRef<string | null>(null);
+  // 记录当前正在流式输出的助手气泡，避免每段增量都新建一条
+  const streamIdRef = useRef<string | null>(null);
+  // 只有“打开已存在任务”才需要回填历史；运行中新建的任务已有实时消息
+  const initialTaskAtMount = useRef<string | null>(initialTaskId);
+
+  const loadConfig = useCallback(async () => {
+    const api = window.electronAPI;
+    if (!api?.Chat_Config) return;
+    const result = (await api.Chat_Config()) as LlmConfigView;
+    setConfig(result);
+    setDraft({
+      providerId: result.providerId,
+      baseURL: result.baseURL,
+      model: result.model,
+      apiKey: "",
+    });
+  }, []);
+
+  const refreshTaskStatus = useCallback(async () => {
+    const taskId = taskIdRef.current;
+    if (!taskId) return;
+    const task = (await window.electronAPI?.Task_Get?.({ taskId })) as { status?: string } | undefined;
+    if (task?.status) setTaskStatus(task.status);
+  }, []);
+
+  const loadTaskInfo = useCallback(async (taskId: string) => {
+    const task = (await window.electronAPI?.Task_Get?.({ taskId })) as {
+      status?: string;
+      sourcePath?: string;
+      targetPath?: string;
+    } | undefined;
+    if (!task) return;
+    if (task.status) setTaskStatus(task.status);
+    if (task.sourcePath) setSourceFile(task.sourcePath);
+    if (task.targetPath) setTemplateFile(task.targetPath);
+  }, []);
+
+  useEffect(() => {
+    if (!initialTaskId) return;
+    taskIdRef.current = initialTaskId;
+    setCurrentTaskId(initialTaskId);
+    void loadTaskInfo(initialTaskId);
+
+    const mountedTaskId = initialTaskAtMount.current;
+    if (mountedTaskId !== initialTaskId) return;
+
+    let cancelled = false;
+    const loadHistory = async () => {
+      try {
+        const messages = (
+          await window.electronAPI?.Task_ListMessages?.({ taskId: initialTaskId })
+        ) as TaskMessageView[] | undefined;
+        if (cancelled || !Array.isArray(messages) || messages.length === 0) return;
+        setItems((prev) => (prev.length > 0 ? prev : toHistoryItems(messages)));
+
+        // 从最后一次成功的工具结果恢复计划与匹配摘要，避免只能查看对话文本
+        let latestPreviewAt = "";
+        for (const message of messages) {
+          if (message.role !== "tool" || !message.toolName) continue;
+          const output = parseStoredJson(message.toolOutputJson);
+          if (message.toolName === "inspect_export_plan") {
+            const payload = readToolPayload(output);
+            const nextPlan = payload?.plan as ExportPlan | undefined;
+            const nextRequest = payload?.exportRequest as ExportRequest | undefined;
+            if (payload?.ok && nextPlan) {
+              setPlan(nextPlan);
+              setExportRequest(nextRequest?.planToken ? nextRequest : null);
+              setPlanRestored(true);
+            }
+          } else if (message.toolName === "preview_student_match") {
+            const request = toMatchRequest(parseStoredJson(message.toolInputJson));
+            const payload = readToolPayload(output);
+            if (request) setMatchRequest(request);
+            if (payload?.ok && payload.summary) setMatchSummary(payload.summary as MatchSummary);
+            if (message.createdAt && message.createdAt > latestPreviewAt) {
+              latestPreviewAt = message.createdAt;
+            }
+          }
+        }
+
+        // 纠正页会按工作副本重新预览并写入匹配上下文；比历史工具结果更新时以它为准
+        const context = (await window.electronAPI?.Task_GetMatchContext?.({
+          taskId: initialTaskId,
+        })) as MatchContext | null | undefined;
+        if (cancelled || !context?.summary || !context.input) return;
+        const savedTime = Date.parse(context.savedAt ?? "");
+        const previewTime = Date.parse(latestPreviewAt);
+        if (
+          !Number.isFinite(savedTime)
+          || !Number.isFinite(previewTime)
+          || savedTime >= previewTime
+        ) {
+          setMatchSummary(context.summary);
+          if (context.keys?.length) {
+            setMatchRequest({
+              input: context.input,
+              keys: context.keys,
+              mappings: context.mappings,
+            });
+          }
+        }
+      } catch {
+        // 历史加载失败不影响继续对话
+      }
+    };
+    void loadHistory();
+    return () => {
+      cancelled = true;
+    };
+  }, [initialTaskId, loadTaskInfo]);
+
+  const handleEvent = useCallback((event: ChatEvent) => {
+    switch (event.type) {
+      case "text-delta": {
+        const id = streamIdRef.current ?? createId();
+        streamIdRef.current = id;
+        setItems((prev) => {
+          const exists = prev.some((item) => item.id === id);
+          if (exists) {
+            return prev.map((item) =>
+              item.id === id && item.kind === "assistant" ? { ...item, text: item.text + event.text } : item,
+            );
+          }
+          return [...prev, { id, kind: "assistant", text: event.text }];
+        });
+        break;
+      }
+      case "tool-call": {
+        streamIdRef.current = null;
+        if (event.toolName === "preview_student_match") {
+          const request = toMatchRequest(event.input);
+          if (request) setMatchRequest(request);
+        }
+        setItems((prev) => [
+          ...prev,
+          { id: createId(), kind: "tool", toolName: event.toolName, input: event.input, running: true },
+        ]);
+        break;
+      }
+      case "tool-result": {
+        setItems((prev) => {
+          const index = prev.findLastIndex(
+            (item) => item.kind === "tool" && item.toolName === event.toolName && item.running,
+          );
+          if (index < 0) return prev;
+          return prev.map((item, i) => (i === index ? { ...item, output: event.output, running: false } : item));
+        });
+
+        if (event.toolName === "inspect_export_plan") {
+          const payload = readToolPayload(event.output);
+          const nextPlan = payload?.plan as ExportPlan | undefined;
+          const nextRequest = payload?.exportRequest as ExportRequest | undefined;
+          if (payload?.ok && nextPlan) {
+            setPlan(nextPlan);
+            setExportRequest(nextRequest?.planToken ? nextRequest : null);
+            setPlanRestored(false);
+            // 计划被阻断时由 Agent 依据工具返回的 nextAction 自行改路，不再弹窗打断用户
+            setPlanOpen(nextPlan.canExport);
+          }
+        }
+
+        if (event.toolName === "preview_student_match") {
+          const payload = readToolPayload(event.output);
+          if (payload?.ok && payload.summary) {
+            setMatchSummary(payload.summary as MatchSummary);
+          }
+        }
+        break;
+      }
+      case "error": {
+        setItems((prev) => [...prev, { id: createId(), kind: "error", text: event.message }]);
+        break;
+      }
+      case "done": {
+        setBusy(false);
+        void refreshTaskStatus();
+        break;
+      }
+      default:
+        break;
+    }
+  }, [refreshTaskStatus]);
+
+  useEffect(() => {
+    const api = window.electronAPI;
+    if (!api?.Chat_OnEvent) return;
+    const unsubscribe = api.Chat_OnEvent((payload: unknown) => handleEvent(payload as ChatEvent)) as () => void;
+    return () => {
+      unsubscribe?.();
+    };
+  }, [handleEvent]);
+
+  const pickSourceFile = async () => {
+    if (picking) return;
+    setPicking("source");
+    try {
+      const result = (await window.electronAPI?.Excel_Original_Select?.()) as
+        | { SelectStatus?: number; FilePath?: string; Message?: string }
+        | undefined;
+      if (result?.SelectStatus === 1 && result.FilePath) {
+        setSourceFile(result.FilePath);
+      } else if (result?.Message) {
+        showToast("error", result.Message);
+      }
+    } catch (error) {
+      showToast("error", `选择源文件失败：${error instanceof Error ? error.message : String(error)}`);
+    } finally {
+      setPicking(null);
+    }
+  };
+
+  const pickTemplateFile = async () => {
+    if (picking) return;
+    setPicking("template");
+    try {
+      const result = (await window.electronAPI?.Excel_Template_Load?.()) as
+        | { LoadStatus?: number; FilePath?: string; Message?: string }
+        | undefined;
+      if (result?.LoadStatus === 1 && result.FilePath) {
+        setTemplateFile(result.FilePath);
+      } else if (result?.Message) {
+        showToast("error", result.Message);
+      }
+    } catch (error) {
+      showToast("error", `选择模板失败：${error instanceof Error ? error.message : String(error)}`);
+    } finally {
+      setPicking(null);
+    }
+  };
+
+  const handleSend = async () => {
+    const text = input.trim();
+    if (!text || busy) return;
+    // 没配置 Key 就不要再发一轮必然失败的请求，直接引导去设置
+    if (config && !config.hasApiKey) {
+      showToast("error", "还没有配置模型 API Key，请先在「模型设置」里填写");
+      setShowSettings(true);
+      return;
+    }
+    const files = [sourceFile, templateFile].filter((value): value is string => Boolean(value));
+    // 路径随消息一起交给 Agent，避免它再向用户追问文件位置
+    const fileContext = files.length > 0
+      ? `【当前文件】\n源文件：${sourceFile ?? "未选择"}\n模板文件：${templateFile ?? "未选择"}\n\n`
+      : "";
+    setItems((prev) => [...prev, { id: createId(), kind: "user", text, files }]);
+    setInput("");
+    setBusy(true);
+    // 开始对话后收起模型设置，避免遮住对话区
+    setShowSettings(false);
+    streamIdRef.current = null;
+    try {
+      const result = (await window.electronAPI?.Chat_Send?.({
+        sessionId: sessionId.current,
+        text: `${fileContext}${text}`,
+        displayText: text,
+        files,
+        taskId: taskIdRef.current ?? undefined,
+        sourcePath: sourceFile ?? undefined,
+        targetPath: templateFile ?? undefined,
+      })) as { Status?: number; taskId?: string } | undefined;
+      if (result?.taskId) {
+        taskIdRef.current = result.taskId;
+        setCurrentTaskId(result.taskId);
+        onTaskReady?.(result.taskId);
+        void refreshTaskStatus();
+      }
+    } catch (error) {
+      showToast("error", `发送失败：${error instanceof Error ? error.message : String(error)}`);
+      setBusy(false);
+    }
+  };
+
+  const handlePlanOpenChange = (open: boolean) => {
+    setPlanOpen(open);
+  };
+
+  const handlePlanExport = async () => {
+    if (!exportRequest) {
+      showToast("error", "还没有可导出的计划，请先让 AI 生成计划");
+      return;
+    }
+    setBusy(true);
+    try {
+      const result = (await window.electronAPI?.Excel_Export?.({
+        ...exportRequest,
+        taskId: taskIdRef.current ?? undefined,
+      })) as ExportResult | undefined;
+      if (result?.canceled) return;
+      if (result?.ok) {
+        setPlanOpen(false);
+        setPlanRestored(false);
+        setTaskStatus("EXPORTED");
+        const summary = result.summary ?? "导出完成";
+        showToast("success", result.outputPath ? `${summary}：${result.outputPath}` : summary);
+      } else {
+        showToast("error", result?.error ?? "导出失败");
+      }
+    } catch (error) {
+      showToast("error", `导出失败：${error instanceof Error ? error.message : String(error)}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSaveConfig = async () => {
+    try {
+      const result = (await window.electronAPI?.Chat_SaveConfig?.({
+        providerId: draft.providerId,
+        baseURL: draft.baseURL,
+        model: draft.model,
+        apiKey: draft.apiKey,
+      })) as LlmConfigView;
+      setConfig(result);
+      setDraft((prev) => ({ ...prev, apiKey: "" }));
+      setShowSettings(false);
+      showToast("success", "模型配置已保存");
+    } catch (error) {
+      showToast("error", `保存失败：${error instanceof Error ? error.message : String(error)}`);
+    }
+  };
+
+  const handleProviderChange = (providerId: string) => {
+    const preset = config?.presets.find((item) => item.id === providerId);
+    setDraft((prev) => ({
+      ...prev,
+      providerId,
+      baseURL: preset?.baseURL ?? prev.baseURL,
+      model: preset?.model ?? prev.model,
+    }));
+  };
+
+  const handleReset = async () => {
+    await window.electronAPI?.Chat_Reset?.({ sessionId: sessionId.current });
+    sessionId.current = createId();
+    taskIdRef.current = null;
+    streamIdRef.current = null;
+    setCurrentTaskId(null);
+    setPreviewOpen(false);
+    setPreviewSnapshot(null);
+    setPlan(null);
+    setExportRequest(null);
+    setPlanOpen(false);
+    setPlanRestored(false);
+    setTaskStatus(null);
+    setMatchRequest(null);
+    setMatchSummary(null);
+    setItems([]);
+    setBusy(false);
+    onTaskCleared?.();
+  };
+
+  const handlePreviewResult = useCallback(async () => {
+    const taskId = taskIdRef.current;
+    if (!taskId) {
+      showToast("info", "还没有可预览的任务");
+      return;
+    }
+    setPreviewOpen(true);
+    setPreviewLoading(true);
+    setPreviewError(undefined);
+    setPreviewMessage(undefined);
+    try {
+      const result = (await window.electronAPI?.Student_PreviewWorkingCopy?.({ taskId })) as
+        | {
+          ok?: boolean;
+          error?: string;
+          snapshot?: SheetPreviewSnapshot;
+          message?: string;
+        }
+        | undefined;
+      if (!result?.ok) {
+        setPreviewSnapshot(null);
+        setPreviewError(result?.error ?? "预览失败");
+        return;
+      }
+      setPreviewSnapshot(result.snapshot ?? null);
+      setPreviewMessage(result.message);
+    } catch (error) {
+      setPreviewSnapshot(null);
+      setPreviewError(error instanceof Error ? error.message : String(error));
+    } finally {
+      setPreviewLoading(false);
+    }
+  }, []);
+
+  return (
+    <div className="flex h-full w-full flex-col bg-gray-50">
+      <header className="flex items-center justify-between border-b border-gray-200 bg-white px-6 py-3">
+        <div className="flex items-center gap-3">
+          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gray-900">
+            <MessageSquare className="h-4 w-4 text-white" />
+          </div>
+          <div>
+            <p className="text-sm font-semibold text-gray-800">智能表格助手</p>
+            <p className="text-[11px] text-gray-400">描述需求，AI 生成填入计划，你确认后导出</p>
+          </div>
+          {config && (
+            <span className="rounded bg-gray-100 px-2 py-0.5 text-xs text-gray-500">
+              {config.model || "未选择模型"}
+            </span>
+          )}
+          {taskStatus && (
+            <span className="rounded bg-emerald-50 px-2 py-0.5 text-xs text-emerald-700">
+              {TASK_STATUS_LABELS[taskStatus] ?? taskStatus}
+            </span>
+          )}
+        </div>
+        <div className="flex items-center gap-1">
+          {currentTaskId && (
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-8 gap-1"
+              onClick={() => void handlePreviewResult()}
+              aria-label="预览填入结果"
+            >
+              <Eye className="h-4 w-4" />
+              预览结果
+            </Button>
+          )}
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => {
+              setShowSettings((v) => !v);
+              if (!config) void loadConfig();
+            }}
+            aria-label="模型设置"
+          >
+            <Settings className="h-4 w-4" />
+          </Button>
+          <Button variant="ghost" size="sm" onClick={handleReset} aria-label="清空对话">
+            <XCircle className="h-4 w-4" />
+          </Button>
+        </div>
+      </header>
+
+      {planRestored && plan && (
+        <div className="flex flex-wrap items-center gap-2 border-b border-blue-200 bg-blue-50 px-6 py-2 text-xs text-blue-800">
+          <FileSpreadsheet className="h-3.5 w-3.5" />
+          <span>已恢复上次生成的填入计划；如果工作副本已改动，导出前会重新校验</span>
+          <Button size="xs" className="ml-auto" onClick={() => setPlanOpen(true)}>
+            查看计划
+          </Button>
+        </div>
+      )}
+
+      {matchSummary && matchRequest && (
+        <div className="flex flex-wrap items-center gap-2 border-b border-amber-200 bg-amber-50 px-6 py-2 text-xs text-amber-800">
+          <Users className="h-3.5 w-3.5" />
+          <span>
+            {matchSummary.ambiguousCount === 0
+              && matchSummary.conflictCount === 0
+              && matchSummary.missingCount === 0
+              ? `${matchSummary.matchedCount} 条学生全部对应，${matchSummary.autoApplyAllowed ? "可直接应用写入" : "应用前请确认"}`
+              : `对应 ${matchSummary.matchedCount} 条、歧义 ${matchSummary.ambiguousCount} 条、冲突 ${matchSummary.conflictCount} 条、未匹配 ${matchSummary.missingCount} 条，${matchSummary.autoApplyAllowed ? "可自动处理" : "需要人工确认"}`}
+          </span>
+          <Button
+            size="xs"
+            variant="outline"
+            className="ml-auto"
+            onClick={() => void handlePreviewResult()}
+          >
+            <Eye className="mr-1 h-3.5 w-3.5" />
+            预览填入结果
+          </Button>
+          <Button
+            size="xs"
+            onClick={() => onOpenMatch?.({
+              ...matchRequest,
+              // 预演工具可能只传 keys；用计划里的映射补全，否则纠正页无法应用写入
+              mappings: matchRequest.mappings?.length
+                ? matchRequest.mappings
+                : exportRequest?.mappings,
+            })}
+          >
+            处理匹配
+          </Button>
+        </div>
+      )}
+
+      {showSettings && (
+        <section className="space-y-2 border-b border-gray-200 bg-gray-50 px-6 py-3">
+          <div className="mx-auto w-full max-w-3xl space-y-2">
+            <div className="flex items-center justify-between">
+              <p className="text-xs font-semibold text-gray-600">模型设置</p>
+              <button
+                type="button"
+                onClick={() => setShowSettings(false)}
+                aria-label="关闭模型设置"
+                className="rounded p-1 text-gray-400 hover:bg-gray-200 hover:text-gray-600"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+            <div className="flex items-center gap-2">
+              <label className="w-16 text-xs text-gray-500">供应商</label>
+              <select
+                value={draft.providerId}
+                onChange={(event) => handleProviderChange(event.target.value)}
+                className="h-8 flex-1 rounded-md border border-gray-200 bg-white px-2 text-sm"
+              >
+                {(config?.presets ?? []).map((preset) => (
+                  <option key={preset.id} value={preset.id}>{preset.label}</option>
+                ))}
+              </select>
+            </div>
+            <div className="flex items-center gap-2">
+              <label className="w-16 text-xs text-gray-500">接口地址</label>
+              <Input
+                value={draft.baseURL}
+                onChange={(event) => setDraft((prev) => ({ ...prev, baseURL: event.target.value }))}
+                placeholder="https://api.deepseek.com/v1"
+                className="h-8 flex-1 text-sm"
+              />
+            </div>
+            <div className="flex items-center gap-2">
+              <label className="w-16 text-xs text-gray-500">模型</label>
+              <Input
+                value={draft.model}
+                onChange={(event) => setDraft((prev) => ({ ...prev, model: event.target.value }))}
+                placeholder="deepseek-chat"
+                className="h-8 flex-1 text-sm"
+              />
+            </div>
+            <div className="flex items-center gap-2">
+              <label className="w-16 text-xs text-gray-500">API Key</label>
+              <Input
+                type="password"
+                value={draft.apiKey}
+                onChange={(event) => setDraft((prev) => ({ ...prev, apiKey: event.target.value }))}
+                placeholder={config?.hasApiKey ? "已配置，留空则不修改" : "粘贴 API Key"}
+                className="h-8 flex-1 text-sm"
+              />
+            </div>
+            <div className="flex items-center justify-between pt-1">
+              <span className="truncate text-xs text-gray-400" title={config?.configPath}>
+                {config?.hasApiKey ? "已配置 Key" : "尚未配置 Key"}
+              </span>
+              <Button size="sm" onClick={handleSaveConfig}>
+                保存配置
+              </Button>
+            </div>
+          </div>
+        </section>
+      )}
+
+      <main className="flex-1 overflow-y-auto">
+        <div className="mx-auto flex w-full max-w-3xl flex-col gap-3 px-6 py-6">
+          {items.length === 0 && (
+            <div className="pt-16 text-center">
+              <p className="text-sm font-medium text-gray-500">
+                {initialTaskId ? "该任务还没有对话记录，直接在下方继续输入" : "先选择源文件和模板，再描述你要做的事"}
+              </p>
+              {!initialTaskId && (
+                <p className="mt-1 text-xs text-gray-400">
+                  例如：把学生名单按表头填入报名表，确认计划后选择保存位置
+                </p>
+              )}
+            </div>
+          )}
+
+          {items.map((item) => {
+            if (item.kind === "user") {
+              return (
+                <div key={item.id} className="ml-12 rounded-2xl bg-gray-900 px-4 py-2.5 text-sm text-white">
+                  <p className="whitespace-pre-wrap">{item.text}</p>
+                  {item.files && item.files.length > 0 && (
+                    <div className="mt-1.5 flex flex-wrap gap-1">
+                      {item.files.map((file) => (
+                        <span key={file} className="rounded bg-white/10 px-1.5 py-0.5 text-[10px] text-gray-300">
+                          {fileName(file)}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            }
+            if (item.kind === "assistant") {
+              return (
+                <div
+                  key={item.id}
+                  className="mr-12 whitespace-pre-wrap rounded-2xl border border-gray-200 bg-white px-4 py-2.5 text-sm text-gray-800"
+                >
+                  {item.text}
+                </div>
+              );
+            }
+            if (item.kind === "tool") {
+              const summary = item.running ? null : summarizeTool(item.toolName, item.output);
+              const failed = summary?.failed ?? false;
+              return (
+                <div
+                  key={item.id}
+                  className={`mr-12 rounded-xl border px-3 py-2 ${failed ? "border-red-200 bg-red-50" : "border-gray-200 bg-white"}`}
+                >
+                  <div className={`flex items-center gap-2 text-xs font-medium ${failed ? "text-red-700" : "text-gray-700"}`}>
+                    <Wrench className={`h-3.5 w-3.5 ${failed ? "text-red-500" : "text-gray-500"}`} />
+                    {TOOL_LABELS[item.toolName] ?? item.toolName}
+                    {item.running && <Loader2 className="h-3 w-3 animate-spin text-gray-400" />}
+                    {!item.running && (failed
+                      ? <XCircle className="h-3 w-3 text-red-500" />
+                      : <Check className="h-3 w-3 text-emerald-500" />)}
+                  </div>
+                  {item.running && <p className="mt-1 text-xs text-gray-400">执行中…</p>}
+                  {!item.running && summary?.text && (
+                    <p className={`mt-1 text-xs ${failed ? "text-red-700" : "text-gray-600"}`}>{summary.text}</p>
+                  )}
+                  <details className="mt-1">
+                    <summary className="cursor-pointer list-none text-[11px] text-gray-400 hover:text-gray-600 [&::-webkit-details-marker]:hidden">
+                      参数详情
+                    </summary>
+                    <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap break-all rounded bg-gray-50 p-2 text-[11px] text-gray-500">
+                      {JSON.stringify(item.input, null, 2)}
+                    </pre>
+                  </details>
+                </div>
+              );
+            }
+            return (
+              <div key={item.id} className="mr-12 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+                {item.text}
+              </div>
+            );
+          })}
+        </div>
+      </main>
+
+      <footer className="border-t border-gray-200 bg-white px-6 py-4">
+        <div className="mx-auto w-full max-w-3xl">
+          <div className="mb-2 flex flex-wrap items-center gap-2">
+            <FilePicker
+              label="源文件"
+              path={sourceFile}
+              loading={picking === "source"}
+              onPick={() => void pickSourceFile()}
+              onClear={() => setSourceFile(null)}
+            />
+            <FilePicker
+              label="模板"
+              path={templateFile}
+              loading={picking === "template"}
+              onPick={() => void pickTemplateFile()}
+              onClear={() => setTemplateFile(null)}
+            />
+          </div>
+          <div className="flex items-end gap-2">
+            <textarea
+              value={input}
+              onChange={(event) => setInput(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" && !event.shiftKey) {
+                  event.preventDefault();
+                  void handleSend();
+                }
+              }}
+              rows={2}
+              placeholder="描述要做的事，Enter 发送，Shift+Enter 换行"
+              className="flex-1 resize-none rounded-xl border border-gray-200 px-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-gray-300"
+            />
+            <Button size="sm" disabled={busy || input.trim() === ""} onClick={() => void handleSend()}>
+              {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+            </Button>
+          </div>
+        </div>
+      </footer>
+
+      <ExportPlanDialog
+        open={planOpen}
+        plan={plan}
+        confirmable={Boolean(exportRequest)}
+        onOpenChange={handlePlanOpenChange}
+        onExport={() => void handlePlanExport()}
+      />
+
+      <SheetPreviewDialog
+        open={previewOpen}
+        loading={previewLoading}
+        error={previewError}
+        message={previewMessage}
+        snapshot={previewSnapshot}
+        onOpenChange={setPreviewOpen}
+      />
+    </div>
+  );
+}

@@ -46,11 +46,3 @@ export const showToast = (
 
   return toastInstance;
 };
-
-/**
- * 清除所有活跃的 Toast 追踪记录
- * 用于手动重置状态（通常不需要调用）
- */
-export const clearToastTracking = () => {
-  activeToasts.clear();
-};
