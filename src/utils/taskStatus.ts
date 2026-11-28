@@ -3,7 +3,6 @@ export interface TaskStatusMeta {
   className: string;
 }
 
-/** 任务状态文案与配色的唯一来源，避免各页面各写一套导致文案漂移 */
 export const TASK_STATUS_META: Record<string, TaskStatusMeta> = {
   CREATED: { label: "已创建", className: "bg-gray-100 text-gray-600" },
   FILES_SELECTED: { label: "已选文件", className: "bg-gray-100 text-gray-600" },

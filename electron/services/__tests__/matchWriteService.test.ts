@@ -9,7 +9,7 @@ import { applyMatchResolutions, findLastReservedRow } from "../matchWriteService
 import type { MatchContext, MatchResolutionMap } from "../../../shared/studentMatch";
 import type { ExportMapping } from "../../../shared/exportPlan";
 
-let tmp: string;
+let tempDirectory: string;
 let sourcePath: string;
 let targetPath: string;
 let workspaceService: WorkspaceService;
@@ -64,9 +64,9 @@ const readXlsCell = async (filePath: string, row: number, column: number): Promi
 };
 
 beforeEach(async () => {
-  tmp = await fs.mkdtemp(path.join(os.tmpdir(), "ssm-match-write-"));
-  sourcePath = path.join(tmp, "source.xlsx");
-  targetPath = path.join(tmp, "target.xlsx");
+  tempDirectory = await fs.mkdtemp(path.join(os.tmpdir(), "ssm-match-write-"));
+  sourcePath = path.join(tempDirectory, "source.xlsx");
+  targetPath = path.join(tempDirectory, "target.xlsx");
 
   const sourceBook = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(sourceBook, XLSX.utils.aoa_to_sheet([
@@ -106,14 +106,14 @@ beforeEach(async () => {
   }
   await targetBook.xlsx.writeFile(targetPath);
 
-  workspaceService = new WorkspaceService(path.join(tmp, "workspaces"));
+  workspaceService = new WorkspaceService(path.join(tempDirectory, "workspaces"));
   workspace = await workspaceService.ensure("task-1", sourcePath, targetPath);
   context.input.sourcePath = sourcePath;
   context.input.targetPath = targetPath;
 });
 
 afterEach(async () => {
-  await fs.rm(tmp, { recursive: true, force: true });
+  await fs.rm(tempDirectory, { recursive: true, force: true });
 });
 
 describe("matchWriteService", () => {
@@ -127,7 +127,7 @@ describe("matchWriteService", () => {
 
   it(".xls 可以把新学生写入预留行", async () => {
     const fixture = path.resolve("fixtures/template-corpus/real-2025-registration/template-partial.xls");
-    const xlsSourcePath = path.join(tmp, "xls-source.xlsx");
+    const xlsSourcePath = path.join(tempDirectory, "xls-source.xlsx");
     const sourceBook = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(sourceBook, XLSX.utils.aoa_to_sheet([
       ["序号", "学校名称", "学校类型", "学校所属乡镇", "所在年级班级", "学生姓名", "身份证号", "性别"],
@@ -223,12 +223,11 @@ describe("matchWriteService", () => {
     expect(result.ok, result.error).toBe(true);
     expect(await readCell(workspace.workingCopyPath, 4, 2)).toBe("张叁");
     expect(await readCell(workspace.workingCopyPath, 4, 3)).toBe("三班");
-    // 只改工作副本，目标原表保持不动
     expect(await readCell(targetPath, 4, 2)).toBe("张三");
   });
 
   it(".xls 覆盖文本后擦除 SST 里的旧值", async () => {
-    const xlsSourcePath = path.join(tmp, "sst-source.xlsx");
+    const xlsSourcePath = path.join(tempDirectory, "sst-source.xlsx");
     const sourceBook = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(sourceBook, XLSX.utils.aoa_to_sheet([
       ["学号", "姓名"],
@@ -236,7 +235,7 @@ describe("matchWriteService", () => {
     ]), "花名册");
     XLSX.writeFile(sourceBook, xlsSourcePath, { bookType: "xlsx" });
 
-    const xlsTargetPath = path.join(tmp, "sst-target.xls");
+    const xlsTargetPath = path.join(tempDirectory, "sst-target.xls");
     const targetBook = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(targetBook, XLSX.utils.aoa_to_sheet([
       ["学号", "姓名"],
@@ -276,14 +275,13 @@ describe("matchWriteService", () => {
 
     expect(result.ok, result.error).toBe(true);
     const bytes = await fs.readFile(sstWorkspace.workingCopyPath);
-    // 旧值不再以明文字符出现在文件里，新值正常写入
     expect(bytes.includes(Buffer.from("旧姓名测试", "utf16le"))).toBe(false);
     expect(bytes.includes(Buffer.from("新姓名测试", "utf16le"))).toBe(true);
     expect(await readXlsCell(sstWorkspace.workingCopyPath, 2, 2)).toBe("新姓名测试");
   });
 
   it("没有预留行时可在 .xlsx 末尾追加新学生并复制样式", async () => {
-    const appendTargetPath = path.join(tmp, "target-append.xlsx");
+    const appendTargetPath = path.join(tempDirectory, "target-append.xlsx");
     const appendBook = new ExcelJS.Workbook();
     const appendSheet = appendBook.addWorksheet("登记表");
     appendSheet.mergeCells("A1:D1");
@@ -362,7 +360,7 @@ describe("matchWriteService", () => {
   });
 
   it("身份证不是 18 位时派生列为空，并返回人工提示", async () => {
-    const badSourcePath = path.join(tmp, "bad-source.xlsx");
+    const badSourcePath = path.join(tempDirectory, "bad-source.xlsx");
 
     const sourceBook = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(sourceBook, XLSX.utils.aoa_to_sheet([

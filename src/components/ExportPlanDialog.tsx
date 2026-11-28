@@ -13,7 +13,6 @@ import type { ExportPlan, TemplateFeatureSummary } from "@/types";
 interface ExportPlanDialogProps {
   open: boolean;
   plan: ExportPlan | null;
-  /** 是否处于待确认状态：true 时可确认导出，false 时仅预览 */
   confirmable?: boolean;
   onOpenChange: (open: boolean) => void;
   onExport: () => void;

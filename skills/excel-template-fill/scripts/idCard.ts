@@ -1,9 +1,3 @@
-/**
- * 身份证与电话号码的脱敏、身份证解析。
- *
- * 只有这两类字段按约定脱敏；解析规则来自国家标准 GB 11643，
- * 属于固定算法，不是业务规则。
- */
 
 const CHECKSUM_WEIGHTS = [7, 9, 10, 5, 8, 4, 2, 1, 6, 3, 7, 9, 10, 5, 8, 4, 2];
 const CHECKSUM_CODES = ['1', '0', 'X', '9', '8', '7', '6', '5', '4', '3', '2'];
@@ -17,13 +11,11 @@ export interface IdCardDerived {
   checksumValid: boolean;
 }
 
-/** 只对身份证、电话号码脱敏；其余字段原样返回 */
 export const maskValue = (text: string): string => {
   const value = text.trim();
   if (/^1\d{10}$/.test(value)) return `${value.slice(0, 3)}****${value.slice(-4)}`;
   if (/^\d{15}$/.test(value)) return `${value.slice(0, 3)}****${value.slice(-4)}`;
   if (/^\d{17}[\dXx]$/.test(value)) return `${value.slice(0, 3)}****${value.slice(-4)}`;
-  // 学籍号：字母前缀 + 身份证号
   if (/^[A-Za-z]\d{17}[\dXx]$/.test(value)) return `${value.slice(0, 4)}****${value.slice(-4)}`;
   return value;
 };
@@ -34,7 +26,6 @@ export const idCardChecksum = (body: string): string => {
   return CHECKSUM_CODES[sum % 11];
 };
 
-/** 按 GB 11643 解析身份证；格式不符返回 null，不做猜测 */
 export const parseIdCard = (text: string, column: number, now: Date = new Date()): IdCardDerived | null => {
   const match = /^(\d{17})([\dXx])$/.exec(text.trim());
   if (!match) return null;

@@ -720,7 +720,6 @@ describe("MatchCorrectionPage", () => {
     fireEvent.click(screen.getByRole("button", { name: "预览表格" }));
     expect(await screen.findByText("预览已生成")).toBeTruthy();
 
-    // 预览弹窗会把页面内容置为 aria-hidden，需要显式包含隐藏节点
     fireEvent.click(screen.getByRole("button", { name: "应用处理结果", hidden: true }));
 
     expect(await screen.findByText("应用后已刷新")).toBeTruthy();
@@ -805,7 +804,6 @@ describe("MatchCorrectionPage", () => {
     fireEvent.click(screen.getByRole("button", { name: "全部" }));
     expect(await screen.findByText("已忽略")).toBeTruthy();
 
-    // 其他任务的通知不触发刷新
     act(() => listener?.({ taskId: "task-2" }));
     expect(api.Student_GetMatchResolutions).toHaveBeenCalledTimes(2);
 

@@ -10,15 +10,15 @@ import { WorkspaceService, type WorkspaceInfo } from "../workspaceService";
 import { previewWorkingCopyWithResolutions } from "../sheetPreviewService";
 import type { MatchContext, MatchResolutionMap } from "../../../shared/studentMatch";
 
-let tmp: string;
+let tempDirectory: string;
 let workspaceService: WorkspaceService;
 let workspace: WorkspaceInfo;
 let context: MatchContext;
 
 beforeEach(async () => {
-  tmp = await fs.mkdtemp(path.join(os.tmpdir(), "ssm-sheet-preview-"));
-  const sourcePath = path.join(tmp, "source.xlsx");
-  const targetPath = path.join(tmp, "target.xlsx");
+  tempDirectory = await fs.mkdtemp(path.join(os.tmpdir(), "ssm-sheet-preview-"));
+  const sourcePath = path.join(tempDirectory, "source.xlsx");
+  const targetPath = path.join(tempDirectory, "target.xlsx");
 
   const sourceBook = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(sourceBook, XLSX.utils.aoa_to_sheet([
@@ -56,7 +56,7 @@ beforeEach(async () => {
   }
   await targetBook.xlsx.writeFile(targetPath);
 
-  workspaceService = new WorkspaceService(path.join(tmp, "workspaces"));
+  workspaceService = new WorkspaceService(path.join(tempDirectory, "workspaces"));
   workspace = await workspaceService.ensure("task-preview", sourcePath, targetPath);
   context = {
     input: {
@@ -91,7 +91,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
-  await fs.rm(tmp, { recursive: true, force: true });
+  await fs.rm(tempDirectory, { recursive: true, force: true });
 });
 
 describe("sheetPreviewService", () => {

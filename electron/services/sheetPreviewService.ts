@@ -1,10 +1,3 @@
-/**
- * 只读整表预览：在临时副本上执行一次匹配写入，再把结果读成可渲染的网格。
- *
- * - 不触碰工作副本与原表；
- * - 写入被阻断时回退展示当前工作副本，并返回阻断原因；
- * - 还原值、合并结构、列宽行高与模板样式（.xlsx 完整，.xls 以填充和结构为主）。
- */
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -40,7 +33,6 @@ const compactStyle = (style: SheetPreviewCellStyle): SheetPreviewCellStyle | und
   return entries.length ? (Object.fromEntries(entries) as SheetPreviewCellStyle) : undefined;
 };
 
-/** .xls 读不到 ExcelJS 样式，只能使用 SheetJS 解析出的填充与少量字体信息 */
 const legacyCellStyle = (cell: XLSX.CellObject | undefined): SheetPreviewCellStyle | undefined => {
   const raw = (cell as unknown as { s?: Record<string, unknown> } | undefined)?.s;
   if (!raw) return undefined;
@@ -95,7 +87,6 @@ const excelCellStyle = (cell: ExcelJS.Cell): SheetPreviewCellStyle | undefined =
   });
 };
 
-/** .xlsx 用 ExcelJS 读取完整样式；.xls 返回 null，由调用方使用 legacyCellStyle */
 const readStyleGrid = async (
   filePath: string,
   sheetIndex: number,
@@ -122,7 +113,6 @@ const readStyleGrid = async (
   }
 };
 
-/** 与写入前的工作副本对比，标记本次会变化或新增的单元格 */
 const markChanges = (
   after: SheetPreviewSnapshot,
   before: SheetPreviewSnapshot,
@@ -168,7 +158,6 @@ const readSheetSnapshot = async (
   sheetIndex: number,
   headerRows?: { startRow: number; endRow: number },
 ): Promise<SheetPreviewSnapshot> => {
-  // cellStyles 让 SheetJS 读出 .xls 的填充色，否则旧版模板的列底色在预览里会全部丢失
   const workbook = XLSX.readFile(filePath, { cellNF: true, cellStyles: true, sheetStubs: true });
   const sheetName = workbook.SheetNames[Math.max(0, sheetIndex - 1)]
     ?? workbook.SheetNames[0];
@@ -221,7 +210,6 @@ const readSheetSnapshot = async (
       && merge.endColumn >= merge.startColumn
     ));
 
-  // 合并区域内的单元格不参与内容宽度估算，避免跨列表头的长标题把首列撑宽
   const mergedCells = new Set<string>();
   merges.forEach((merge) => {
     for (let row = merge.startRow; row <= merge.endRow; row += 1) {
@@ -233,12 +221,10 @@ const readSheetSnapshot = async (
   const dataStartRow = headerRows ? headerRows.endRow + 1 : 0;
 
   const columnWidths = Array.from({ length: columnCount }, (_, index) => {
-    const info = sheet["!cols"]?.[index];
-    const templateWidth = info?.wpx ?? (info?.wch ? Math.round(info.wch * 7) : undefined);
-    // 模板给了列宽就以模板为准，不再被长地址或表头文本二次撑宽
+    const columnInfo = sheet["!cols"]?.[index];
+    const templateWidth = columnInfo?.wpx ?? (columnInfo?.wch ? Math.round(columnInfo.wch * 7) : undefined);
     if (templateWidth && templateWidth > 0) return Math.max(40, templateWidth);
 
-    // 没有模板列宽时才按数据行估算：跳过表头行与合并单元格，并限制最大宽度
     let maxUnits = 0;
     rows.forEach((cells, row) => {
       if (row < dataStartRow) return;

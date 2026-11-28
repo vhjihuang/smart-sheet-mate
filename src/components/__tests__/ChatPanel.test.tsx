@@ -39,7 +39,6 @@ describe("ChatPanel", () => {
     act(() => eventHandler?.({ type: "error", message: "模型连接中断" }));
     expect(await screen.findByText("模型连接中断")).toBeTruthy();
 
-    // error 之后不依赖 done 事件，应能继续发送
     fireEvent.change(textarea, { target: { value: "再试一次" } });
     fireEvent.keyDown(textarea, { key: "Enter" });
     await waitFor(() => {

@@ -14,7 +14,6 @@ import {
 
 const copyFileMock = vi.hoisted(() => ({ failAt: 0, calls: 0 }));
 
-// 只替换 copyFile，其余 fs 能力保持真实，用于模拟恢复中途的写入失败
 vi.mock("node:fs/promises", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:fs/promises")>();
   return {
@@ -30,7 +29,7 @@ vi.mock("node:fs/promises", async (importOriginal) => {
   };
 });
 
-let tmp: string;
+let tempDirectory: string;
 let workspace: WorkspaceInfo;
 
 const createWorkbook = async (filePath: string, value: string): Promise<void> => {
@@ -53,24 +52,24 @@ const writeCell = async (filePath: string, value: string): Promise<void> => {
 };
 
 beforeEach(async () => {
-  tmp = await fs.mkdtemp(path.join(os.tmpdir(), "ssm-working-copy-"));
-  const sourcePath = path.join(tmp, "source.xlsx");
-  const targetPath = path.join(tmp, "target.xlsx");
+  tempDirectory = await fs.mkdtemp(path.join(os.tmpdir(), "ssm-working-copy-"));
+  const sourcePath = path.join(tempDirectory, "source.xlsx");
+  const targetPath = path.join(tempDirectory, "target.xlsx");
   await createWorkbook(sourcePath, "源文件");
   await createWorkbook(targetPath, "目标原表");
 
-  const service = new WorkspaceService(path.join(tmp, "workspaces"));
+  const service = new WorkspaceService(path.join(tempDirectory, "workspaces"));
   workspace = await service.ensure("task-1", sourcePath, targetPath);
 });
 
 afterEach(async () => {
-  await fs.rm(tmp, { recursive: true, force: true });
+  await fs.rm(tempDirectory, { recursive: true, force: true });
 });
 
 describe("workingCopyService", () => {
   it("导出工作副本并保持目标原表不变", async () => {
     await writeCell(workspace.workingCopyPath, "已更新");
-    const outputPath = path.join(tmp, "导出.xlsx");
+    const outputPath = path.join(tempDirectory, "导出.xlsx");
 
     const result = await exportWorkingCopy(workspace, outputPath);
 
@@ -130,7 +129,7 @@ describe("workingCopyService", () => {
   });
 
   it("拒绝恢复工作区外的文件", async () => {
-    const outside = path.join(tmp, "working-copy.backup-outside.xlsx");
+    const outside = path.join(tempDirectory, "working-copy.backup-outside.xlsx");
     await createWorkbook(outside, "外部文件");
 
     const result = await restoreBackup(workspace, outside);
@@ -152,7 +151,6 @@ describe("workingCopyService", () => {
     await createWorkbook(backupPath, "备份内容");
     await writeCell(workspace.workingCopyPath, "当前内容");
 
-    // 第 1 次：工作副本 → 安全备份；第 2 次：备份 → 工作副本，模拟此处失败
     copyFileMock.calls = 0;
     copyFileMock.failAt = 2;
 

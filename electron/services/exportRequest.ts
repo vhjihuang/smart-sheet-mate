@@ -1,8 +1,3 @@
-/**
- * 导出请求的公共组装层：
- * 计划检查（Agent 工具）与实际导出（用户触发）必须使用同一套参数归一化和取行逻辑，
- * 否则两份代码会算出不同的写入结果。
- */
 import * as fs from "node:fs/promises";
 import * as XLSX from "xlsx";
 import type { ExportPayload, ExportTransformRule } from "./exportPlanner";
@@ -16,7 +11,6 @@ export const isNonEmptyRow = (row: unknown[]): boolean => (
   Array.isArray(row) && row.some((cell) => cell != null && String(cell).trim() !== "")
 );
 
-/** 把界面/AI 的 1-based 参数转成引擎 payload（0-based） */
 export const buildExportPayload = (request: ExportPayloadInput): ExportPayload => ({
   SourcePath: String(request.sourcePath ?? ""),
   TemplatePath: String(request.templatePath ?? ""),
@@ -36,15 +30,12 @@ export const buildExportPayload = (request: ExportPayloadInput): ExportPayload =
   TransformRules: buildExportRules(request.mappings ?? []),
 });
 
-/** 把扁平映射列表按目标列聚合成引擎的 ExportTransformRule */
 export const buildExportRules = (mappings: ExportMapping[]): ExportTransformRule[] => {
   const byTarget = new Map<string, ExportTransformRule["mappings"]>();
   for (const item of mappings) {
     if (!item?.targetColId) continue;
-    // 固定值与序号不需要源列；其余映射仍要求 sourceId
     if (!item.sourceId && item.value == null && !item.sequence) continue;
     const steps = normalizeTransformSteps(item.steps);
-    // 给了步骤但一个都无法识别时宁可不写，避免把原始值当成派生结果
     if (Array.isArray(item.steps) && item.steps.length > 0 && steps.length === 0) continue;
     const nodes = byTarget.get(item.targetColId) ?? [];
     nodes.push({
@@ -67,7 +58,6 @@ export const buildExportRules = (mappings: ExportMapping[]): ExportTransformRule
   }));
 };
 
-/** 与导出引擎一致的源数据取行路径：raw:false → selectSourceRows → 过滤空行 */
 export const loadSourceRows = async (
   payload: ExportPayload,
 ): Promise<{ rows: unknown[][] } | { error: string }> => {

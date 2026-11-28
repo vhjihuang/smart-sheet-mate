@@ -11,7 +11,6 @@ import type { MatchWorkbenchRequest, TaskView } from "@/types";
 
 type Page = "tasks" | "workspace" | "match" | "export";
 
-/** 匹配请求只在仍属于当前任务时使用，避免切换任务后把上一任务的行写到新任务 */
 interface StoredMatchRequest {
   taskId: string | null;
   request: MatchWorkbenchRequest;
@@ -32,7 +31,6 @@ export const AppShell = () => {
   const [tasksRefreshKey, setTasksRefreshKey] = useState(0);
   const [matchRequest, setMatchRequest] = useState<StoredMatchRequest | null>(null);
 
-  /** 重新拉取当前任务状态，让左侧栏角标跟上对话、匹配、导出的实际状态 */
   const refreshActiveTask = useCallback(() => {
     setTasksRefreshKey((value) => value + 1);
   }, []);
@@ -78,7 +76,6 @@ export const AppShell = () => {
 
   const openExport = (taskId?: string) => {
     if (taskId) {
-      // 切换任务时丢弃上一任务的匹配请求，避免跨任务复用
       if (taskId !== activeTaskId) setMatchRequest(null);
       setActiveTaskId(taskId);
     }
@@ -182,7 +179,7 @@ export const AppShell = () => {
           />
         )}
 
-        {/* 工作台常驻挂载，切页只隐藏，避免流式订阅和会话状态被卸载 */}
+
         <div className={page === "workspace" ? "h-full" : "hidden"}>
           <ChatPanel
             key={workspaceKey}

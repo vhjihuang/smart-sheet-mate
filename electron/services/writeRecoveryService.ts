@@ -1,10 +1,3 @@
-/**
- * 工作副本写入日志：用于在进程崩溃后判断是否需要回滚。
- *
- * 写入工作副本前先落一份 pending-write.json，记录本次操作要标记的行和写入前备份。
- * - 崩溃发生在写入之后、处理结果保存之前：备份仍在，回滚工作副本；
- * - 崩溃发生在处理结果保存之后、日志清理之前：按 appliedAt 判断已完成，保留文件。
- */
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import type { WorkspaceInfo } from "./workspaceService";
@@ -94,7 +87,6 @@ const resetAppliedRows = async (
   if (changed) await writeJsonAtomic(resolutionsPath(workspace), resolutions);
 };
 
-/** 应用前检查遗留日志；返回 recovered=false 表示没有待恢复操作。 */
 export const recoverPendingWrite = async (
   workspace: WorkspaceInfo,
 ): Promise<PendingWriteRecovery> => {
@@ -115,7 +107,6 @@ export const recoverPendingWrite = async (
     return { recovered: true, error: restored.error ?? "工作副本回滚失败" };
   }
 
-  // 文件已回滚，之前未保存成功的 appliedAt 也要撤销，允许重新应用
   await resetAppliedRows(workspace, journal.sourceRows);
   await clearPendingWrite(workspace);
   return { recovered: true, action: "rolled_back" };

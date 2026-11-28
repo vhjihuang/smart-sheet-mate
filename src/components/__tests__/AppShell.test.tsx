@@ -103,7 +103,6 @@ describe("AppShell", () => {
     fireEvent.click(within(rowA as HTMLElement).getByRole("button", { name: /工作台/ }));
     await screen.findByPlaceholderText("描述要做的事，Enter 发送，Shift+Enter 换行");
 
-    // 模拟工作台里匹配工具产生的结果，让「处理匹配」入口出现
     act(() => eventHandler?.({ type: "tool-call", toolName: "preview_student_match", input: matchInput }));
     act(() => eventHandler?.({
       type: "tool-result",
@@ -121,7 +120,6 @@ describe("AppShell", () => {
       );
     });
 
-    // 从任务列表打开另一个任务的导出页，再进入匹配页
     fireEvent.click(screen.getByRole("button", { name: "任务列表" }));
     const rowsAfterSwitch = await screen.findAllByRole("row");
     const rowB = rowsAfterSwitch[2];
@@ -135,7 +133,6 @@ describe("AppShell", () => {
       expect(window.electronAPI?.Task_GetMatchContext).toHaveBeenCalledWith({ taskId: taskB.id });
     });
     expect(await screen.findByText("该任务还没有匹配结果，请先在工作台运行学生匹配")).toBeTruthy();
-    // 旧请求没有被复用：A 的预览只发生过一次，且没有拿 B 的 taskId 再预览
     expect(window.electronAPI?.Student_PreviewMatchDetail).toHaveBeenCalledTimes(1);
   });
 });

@@ -11,7 +11,7 @@ import {
   writePendingWrite,
 } from "../writeRecoveryService";
 
-let tmp: string;
+let tempDirectory: string;
 let workspace: WorkspaceInfo;
 
 const createWorkbook = async (filePath: string, value: string): Promise<void> => {
@@ -47,17 +47,17 @@ const readResolutions = async (): Promise<Record<string, { appliedAt?: string }>
 };
 
 beforeEach(async () => {
-  tmp = await fs.mkdtemp(path.join(os.tmpdir(), "ssm-write-recovery-"));
-  const sourcePath = path.join(tmp, "source.xlsx");
-  const targetPath = path.join(tmp, "target.xlsx");
+  tempDirectory = await fs.mkdtemp(path.join(os.tmpdir(), "ssm-write-recovery-"));
+  const sourcePath = path.join(tempDirectory, "source.xlsx");
+  const targetPath = path.join(tempDirectory, "target.xlsx");
   await createWorkbook(sourcePath, "源文件");
   await createWorkbook(targetPath, "目标原表");
-  const service = new WorkspaceService(path.join(tmp, "workspaces"));
+  const service = new WorkspaceService(path.join(tempDirectory, "workspaces"));
   workspace = await service.ensure("task-1", sourcePath, targetPath);
 });
 
 afterEach(async () => {
-  await fs.rm(tmp, { recursive: true, force: true });
+  await fs.rm(tempDirectory, { recursive: true, force: true });
 });
 
 describe("writeRecoveryService", () => {

@@ -38,15 +38,10 @@ const safeJson = (value: unknown): string => {
   }
 };
 
-/** 可选字段没有值时保持 NULL，避免和显式的 null 混淆。 */
 const optionalJson = (value: unknown): string | null => (
   value === undefined ? null : safeJson(value)
 );
 
-/**
- * 任务状态规则集中在这里：只有本类能改任务状态，写入数据库的每一次变化都附审计记录。
- * Agent 和界面都不能直接操作 tasks 表。
- */
 export class TaskManager {
   constructor(private readonly repository: TaskRepository) {}
 
@@ -82,7 +77,6 @@ export class TaskManager {
     return this.repository.listTasks(limit);
   }
 
-  /** 删除任务记录；运行中的对话由主进程拦截，这里不做状态限制。 */
   deleteTask(id: string): Task {
     const task = this.requireTask(id);
     this.repository.deleteTask(id);
@@ -203,7 +197,6 @@ export class TaskManager {
     return this.transition(id, "INTERRUPTED", "应用中断");
   }
 
-  /** 应用启动时把上次未完成的任务标记为中断，避免永远停在运行中状态。 */
   recoverInterruptedTasks(): number {
     const activeStatuses: TaskStatus[] = ["ANALYZING", "PLANNING", "EXECUTING", "VERIFYING"];
     const tasks = this.repository.listTasksByStatuses(activeStatuses);
@@ -280,7 +273,6 @@ export class TaskManager {
     return this.repository.listIssues(taskId);
   }
 
-  /** 人工标记问题已处理；已经处理过的问题返回 null。 */
   resolveIssue(taskId: string, issueId: string, resolution: unknown = { note: "人工标记已处理" }): TaskIssue | null {
     this.requireTask(taskId);
     const issue = this.repository.listIssues(taskId).find((item) => item.id === issueId);
@@ -297,7 +289,6 @@ export class TaskManager {
     };
   }
 
-  /** 导出成功后归档所有未处理问题：旧模板/旧映射时期的判定不应继续以 open 展示。 */
   resolveOpenIssues(taskId: string, note: string): number {
     this.requireTask(taskId);
     const count = this.repository.resolveOpenIssues(
@@ -319,7 +310,6 @@ export class TaskManager {
     return this.repository.listToolExecutions(taskId);
   }
 
-  /** 记录一条对话消息；工具调用由调用方传入 provider 的 toolCallId 作为 id。 */
   appendChatMessage(taskId: string, input: AppendChatMessageInput): ChatMessage {
     this.requireTask(taskId);
     const message: ChatMessage = {
@@ -338,7 +328,6 @@ export class TaskManager {
     return message;
   }
 
-  /** 工具返回后补齐结果；ok === false 视为工具级失败，其余按成功处理。 */
   completeChatToolMessage(taskId: string, id: string, output: unknown): void {
     this.requireTask(taskId);
     const ok = (output as { ok?: boolean } | null | undefined)?.ok;
@@ -349,7 +338,6 @@ export class TaskManager {
     return this.repository.listChatMessages(taskId);
   }
 
-  /** 供人工纠正等上层流程写入审计，不暴露状态修改能力。 */
   recordAudit(taskId: string, actor: AuditLog["actor"], action: string, details: unknown): void {
     this.requireTask(taskId);
     this.audit(taskId, actor, action, details);

@@ -119,7 +119,6 @@ const toChatMessage = (row: ChatMessageRow): ChatMessage => ({
   createdAt: row.created_at,
 });
 
-/** 只负责 SQL，不做状态合法性判断。 */
 export class TaskRepository {
   constructor(private readonly db: DatabaseSync) {}
 
@@ -154,7 +153,6 @@ export class TaskRepository {
     return rows.map(toTask);
   }
 
-  /** 删除任务及其所有关联记录；先删子表再删主表，避免外键约束报错。 */
   deleteTask(id: string): void {
     this.db.exec("BEGIN");
     try {

@@ -7,7 +7,7 @@ import { inspectMatchKeys, previewStudentMatch, previewStudentMatchDetail } from
 import type { ExportMapping } from "../../../shared/exportPlan";
 import type { MatchInputBase, MatchKeyPlan } from "../../../shared/studentMatch";
 
-let tmp: string;
+let tempDirectory: string;
 let sourcePath: string;
 let targetPath: string;
 let cleanTargetPath: string;
@@ -59,10 +59,10 @@ const MAPPINGS: ExportMapping[] = [
 ];
 
 beforeEach(async () => {
-  tmp = await fs.mkdtemp(path.join(os.tmpdir(), "ssm-match-"));
-  sourcePath = path.join(tmp, "source.xlsx");
-  targetPath = path.join(tmp, "target.xlsx");
-  cleanTargetPath = path.join(tmp, "target-clean.xlsx");
+  tempDirectory = await fs.mkdtemp(path.join(os.tmpdir(), "ssm-match-"));
+  sourcePath = path.join(tempDirectory, "source.xlsx");
+  targetPath = path.join(tempDirectory, "target.xlsx");
+  cleanTargetPath = path.join(tempDirectory, "target-clean.xlsx");
 
   writeWorkbook(sourcePath, [
     ["S001", "张三", "一班", "990001"],
@@ -71,7 +71,6 @@ beforeEach(async () => {
     ["S004", "同名", "一班", "990004"],
   ]);
 
-  // 目标表包含重复学号、冲突姓名和一个目标独有学生
   writeWorkbook(targetPath, [
     ["S001", "张三", "一班", "990001"],
     ["S002", "李四四", "一班", "990002"],
@@ -87,7 +86,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
-  await fs.rm(tmp, { recursive: true, force: true });
+  await fs.rm(tempDirectory, { recursive: true, force: true });
 });
 
 describe("matchingService", () => {
@@ -171,7 +170,6 @@ describe("matchingService", () => {
 
     expect(preview.summary.conflictCheckComplete).toBe(true);
     expect(preview.summary.uncheckedMappingCount).toBe(0);
-    // 源“张三”经前缀变换后为“X张三”，与目标“张三”不同，应计为冲突
     expect(preview.summary.conflictCount).toBeGreaterThan(0);
     expect(preview.summary.autoApplyAllowed).toBe(false);
   });
@@ -189,7 +187,7 @@ describe("matchingService", () => {
   });
 
   it("不再根据表头自动补派生映射", async () => {
-    const derivedTargetPath = path.join(tmp, "derived-target.xlsx");
+    const derivedTargetPath = path.join(tempDirectory, "derived-target.xlsx");
     const book = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([
       ["学号", "姓名", "班级", "身份证号", "学籍号", "出生日期", "年龄"],

@@ -148,7 +148,6 @@ describe("ExportPage", () => {
     expect(await screen.findByText("已标记为处理完成")).toBeTruthy();
   });
 
-  // 回归：导出成功会把旧 issue 置为 resolved，此时页面不应再显示“待处理问题”
   it("问题全部已处理时不再展示待处理问题区块", async () => {
     api.Task_Detail.mockResolvedValue({
       ...taskDetail,

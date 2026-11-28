@@ -62,7 +62,6 @@ export interface IdBirthdateTransformStep {
 export interface IdAgeTransformStep {
   type: "ID_AGE";
   params: {
-    /** 基准日期 YYYY-MM-DD；缺省用当天。按月份差计算，忽略日 */
     asOf?: string;
   };
 }
@@ -99,10 +98,6 @@ const KNOWN_TRANSFORM_TYPES = new Set([
   "ID_BIRTHDATE", "ID_AGE", "SCORE_GRADE", "ID_MASK",
 ]);
 
-/**
- * 统一转换步骤格式：兼容模型可能给出的 { op, value } 扁平写法，
- * 未知步骤直接丢弃，避免把原始值当成派生结果写出去。
- */
 export const normalizeTransformSteps = (steps: unknown): SharedTransformStep[] => {
   if (!Array.isArray(steps)) return [];
   const result: SharedTransformStep[] = [];
@@ -135,9 +130,7 @@ export interface SharedMappingNode {
   id: string;
   sourceId: string;
   sourceLabel: string;
-  /** 固定值节点：忽略源列，整列写入该值 */
   value?: string;
-  /** 序号节点：按目标数据区行号生成 1..N */
   sequence?: boolean;
   steps: SharedTransformStep[];
   forceText?: boolean;
@@ -145,12 +138,10 @@ export interface SharedMappingNode {
 }
 
 export function applyStep(value: string | number | null | undefined, step: SharedTransformStep): string {
-  // 1. 基础空值防御与类型转换
   const strValue = value === null || value === undefined ? "" : String(value);
   const originalValue = strValue;
 
   try {
-    // 模型或旧档案可能省略 params，按空对象处理，避免整条步骤被跳过
     const params = (step.params ?? {}) as {
       start?: number;
       length?: number;
@@ -250,7 +241,6 @@ export function applyStep(value: string | number | null | undefined, step: Share
         const now = new Date();
         const asOfYear = asOf ? Number(asOf[1]) : now.getFullYear();
         const asOfMonth = asOf ? Number(asOf[2]) : now.getMonth() + 1;
-        // 按月份差取整，忽略具体日期，符合“不用太准”的要求
         const months = (asOfYear - birthYear) * 12 + (asOfMonth - birthMonth);
         if (months < 0) return "";
         return String(Math.floor(months / 12));

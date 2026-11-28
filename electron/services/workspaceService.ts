@@ -1,14 +1,3 @@
-/**
- * 任务工作区：每个任务一份目录，所有写入只落在 working-copy。
- *
- * 目录内固定包含：
- * - source.*            源文件副本
- * - target-original.*   目标原表副本（只读参照）
- * - working-copy.*      实际写入对象
- * - task.json           文件元数据
- * - execution.jsonl     预留执行流水
- * - validation.json     预留校验结果
- */
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import type { MatchContext, MatchResolutionMap } from "../../shared/studentMatch";
@@ -39,7 +28,6 @@ const extensionOf = (filePath: string): string => path.extname(filePath).toLower
 export class WorkspaceService {
   constructor(private readonly baseDir: string) {}
 
-  /** 首次创建或补齐缺失的工作区文件；已存在的 working-copy 不会被覆盖。 */
   async ensure(taskId: string, sourcePath: string, targetPath: string): Promise<WorkspaceInfo> {
     const dir = path.join(this.baseDir, taskId);
     await fs.mkdir(dir, { recursive: true });
@@ -47,7 +35,7 @@ export class WorkspaceService {
     const timestamp = new Date().toISOString();
     const targetExtension = extensionOf(targetPath || "target.xlsx");
     const sourceExtension = extensionOf(sourcePath || "source.xlsx");
-    const info: WorkspaceInfo = {
+    const workspaceInfo: WorkspaceInfo = {
       taskId,
       dir,
       sourcePath,
@@ -61,15 +49,15 @@ export class WorkspaceService {
 
     const targetChanged = Boolean(existing && existing.targetPath !== targetPath);
     const sourceChanged = Boolean(existing && existing.sourcePath !== sourcePath);
-    if (sourcePath && (!(await exists(info.sourceCopyPath)) || sourceChanged)) {
-      await fs.copyFile(sourcePath, info.sourceCopyPath);
+    if (sourcePath && (!(await exists(workspaceInfo.sourceCopyPath)) || sourceChanged)) {
+      await fs.copyFile(sourcePath, workspaceInfo.sourceCopyPath);
     }
     if (targetPath) {
-      if (!(await exists(info.targetOriginalPath)) || targetChanged) {
-        await fs.copyFile(targetPath, info.targetOriginalPath);
+      if (!(await exists(workspaceInfo.targetOriginalPath)) || targetChanged) {
+        await fs.copyFile(targetPath, workspaceInfo.targetOriginalPath);
       }
-      if (!(await exists(info.workingCopyPath)) || targetChanged) {
-        await fs.copyFile(targetPath, info.workingCopyPath);
+      if (!(await exists(workspaceInfo.workingCopyPath)) || targetChanged) {
+        await fs.copyFile(targetPath, workspaceInfo.workingCopyPath);
       }
     }
 
@@ -78,8 +66,8 @@ export class WorkspaceService {
     if (!(await exists(executionPath))) await fs.writeFile(executionPath, "", "utf8");
     if (!(await exists(validationPath))) await fs.writeFile(validationPath, "{}\n", "utf8");
 
-    await fs.writeFile(path.join(dir, "task.json"), `${JSON.stringify(info, null, 2)}\n`, "utf8");
-    return info;
+    await fs.writeFile(path.join(dir, "task.json"), `${JSON.stringify(workspaceInfo, null, 2)}\n`, "utf8");
+    return workspaceInfo;
   }
 
   async read(taskId: string): Promise<WorkspaceInfo | null> {
@@ -91,12 +79,10 @@ export class WorkspaceService {
     }
   }
 
-  /** 删除整个任务工作区（工作副本、备份、匹配结果都在这里）。 */
   async remove(taskId: string): Promise<void> {
     await fs.rm(path.join(this.baseDir, taskId), { recursive: true, force: true });
   }
 
-  /** 启动恢复时遍历所有任务工作区；没有 task.json 的目录会被跳过。 */
   async listTaskIds(): Promise<string[]> {
     try {
       const entries = await fs.readdir(this.baseDir, { withFileTypes: true });

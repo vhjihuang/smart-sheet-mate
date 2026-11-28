@@ -29,7 +29,6 @@ const snapshot: SheetPreviewSnapshot = {
 };
 
 beforeEach(() => {
-  // jsdom 没有实现 scrollIntoView，预览会自动滚动到首个变更行
   Element.prototype.scrollIntoView = vi.fn();
 });
 
@@ -52,7 +51,6 @@ describe("SheetPreviewDialog", () => {
     expect(screen.getByText("一班")).toBeTruthy();
     expect(screen.getByText("内容较大，仅显示前 2 行、3 列。")).toBeTruthy();
 
-    // 合并区域只渲染左上角锚点，横跨两列
     expect(screen.getByText("姓名").closest("td")?.getAttribute("colspan")).toBe("2");
   });
 
@@ -181,7 +179,6 @@ describe("SheetPreviewDialog", () => {
       />,
     );
 
-    // 依赖变化后再执行一次滚动逻辑，确保容器已挂载且目标行不存在
     rerender(
       <SheetPreviewDialog
         open

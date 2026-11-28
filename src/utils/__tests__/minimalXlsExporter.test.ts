@@ -127,7 +127,6 @@ describe("BIFF8 原文件最小修改导出", () => {
     const worksheet = workbook.Sheets.Sheet1;
     expect(worksheet.A4.v).toBe(9);
     expect(worksheet.C4.v).toBe("覆盖学生甲");
-    // 未授权的邻格保持原值
     expect(worksheet.B4.v).toBe("2024年级5班");
     expect(worksheet["!ref"]).toBe("A1:O69");
   });

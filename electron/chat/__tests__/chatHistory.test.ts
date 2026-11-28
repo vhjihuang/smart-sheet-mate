@@ -9,19 +9,19 @@ import { TaskManager } from "../../tasks/TaskManager";
 import { TaskRepository } from "../../tasks/TaskRepository";
 import { createChatHistoryRecorder } from "../chatHistory";
 
-let tmp: string;
+let tempDirectory: string;
 let db: DatabaseSync;
 let manager: TaskManager;
 
 beforeEach(async () => {
-  tmp = await fs.mkdtemp(path.join(os.tmpdir(), "ssm-chat-"));
-  db = openTaskDatabase(path.join(tmp, "tasks.sqlite"));
+  tempDirectory = await fs.mkdtemp(path.join(os.tmpdir(), "ssm-chat-"));
+  db = openTaskDatabase(path.join(tempDirectory, "tasks.sqlite"));
   manager = new TaskManager(new TaskRepository(db));
 });
 
 afterEach(async () => {
   db.close();
-  await fs.rm(tmp, { recursive: true, force: true });
+  await fs.rm(tempDirectory, { recursive: true, force: true });
 });
 
 describe("createChatHistoryRecorder", () => {

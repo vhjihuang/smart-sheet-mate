@@ -1,7 +1,3 @@
-/**
- * 任务库使用 Electron 内置的 node:sqlite，避免引入需要按 Electron ABI 重编译的原生依赖。
- * 打开时只做建表，不做业务判断；业务规则在 TaskManager。
- */
 import { DatabaseSync } from "node:sqlite";
 
 export const openTaskDatabase = (filePath: string): DatabaseSync => {

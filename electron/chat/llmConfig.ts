@@ -3,10 +3,6 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 
-/**
- * 供应商预设：默认 DeepSeek，全部通过 OpenAI 兼容协议接入。
- * 换国内其他服务或换成国外服务时，只需改配置或在此追加预设，不动调用代码。
- */
 export interface LlmProviderPreset {
   id: string;
   label: string;
@@ -29,7 +25,6 @@ export interface LlmConfig {
 
 const CONFIG_FILE_NAME = 'llm.config.json';
 
-/** 配置文件放在应用数据目录，不写进仓库 */
 export const getConfigPath = () => path.join(app.getPath('userData'), CONFIG_FILE_NAME);
 
 const readConfigFile = (): Partial<LlmConfig> => {
@@ -40,10 +35,6 @@ const readConfigFile = (): Partial<LlmConfig> => {
   }
 };
 
-/**
- * 配置优先级：本地配置文件 → 环境变量 → 预设默认值。
- * API Key 只从配置文件或环境变量读取，不允许写死在代码里。
- */
 export const loadLlmConfig = (): LlmConfig => {
   const file = readConfigFile();
   const providerId = file.providerId || process.env['SMART_SHEET_LLM_PROVIDER'] || 'deepseek';
@@ -56,7 +47,6 @@ export const loadLlmConfig = (): LlmConfig => {
   };
 };
 
-/** 增量写入配置；apiKey 只在用户显式传入时才改动 */
 export const saveLlmConfig = (patch: Partial<LlmConfig>): void => {
   const next: LlmConfig = { ...loadLlmConfig(), ...patch };
   const target = getConfigPath();
@@ -64,7 +54,6 @@ export const saveLlmConfig = (patch: Partial<LlmConfig>): void => {
   fs.writeFileSync(target, JSON.stringify(next, null, 2), 'utf8');
 };
 
-/** 回传给渲染层时抹掉 apiKey，只说明是否已配置 */
 export const describeLlmConfig = () => {
   const config = loadLlmConfig();
   return {
@@ -77,7 +66,6 @@ export const describeLlmConfig = () => {
   };
 };
 
-/** 创建模型实例：换供应商只改配置，不触碰调用代码 */
 export const createLlmModel = (config: LlmConfig) => {
   if (!config.baseURL) {
     throw new Error('[llm] 未配置模型地址，请打开右上角「模型设置」选择供应商或填写自定义地址');

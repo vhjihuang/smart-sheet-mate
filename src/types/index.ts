@@ -128,7 +128,6 @@ export interface MatchWorkbenchRequest {
   mappings?: ExportMapping[];
 }
 
-/** preload 通过 contextBridge 暴露的桥接方法集合 */
 interface ElectronAPI {
   [key: string]: ((...args: unknown[]) => unknown) | undefined;
 }

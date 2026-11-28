@@ -46,7 +46,6 @@ describe("applyHeaderDerivations", () => {
       sourceId: "src-6",
       steps: [{ type: "ID_AGE", params: {} }],
     });
-    // 含义不明的列和已确认的列不受影响
     expect(byId.get("col-9")).toMatchObject({ action: "skip", mappings: [] });
     expect(byId.get("col-14")).toMatchObject({ action: "map" });
   });
@@ -57,7 +56,6 @@ describe("applyHeaderDerivations", () => {
     expect(byId.get("col-6")).toMatchObject({ action: "skip" });
     expect(byId.get("col-7")).toMatchObject({ action: "skip" });
     expect(byId.get("col-8")).toMatchObject({ action: "skip" });
-    // 序号和固定值不依赖源列
     expect(byId.get("col-0")).toMatchObject({ action: "derive" });
     expect(byId.get("col-5")).toMatchObject({ action: "derive" });
   });
@@ -71,7 +69,6 @@ describe("mergeHeaderDerivations", () => {
     ];
     const merged = mergeHeaderDerivations(baseColumns(), mappings);
 
-    // 已存在的 col-5 保持模型给出的映射，不被固定值覆盖
     expect(merged.filter((mapping) => mapping.targetColId === "col-5")).toEqual([
       { targetColId: "col-5", sourceId: "src-9" },
     ]);

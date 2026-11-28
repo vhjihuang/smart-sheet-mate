@@ -415,7 +415,6 @@ export const buildMinimalCellWrites = (
       const match = rule.targetColId.match(/^col-(\d+)$/);
       if (!match) return;
       const values = rule.mappings.map((node) => {
-        // 固定值优先；序号按目标数据区行号从 1 开始
         if (node.value != null) return applyPipeline(String(node.value), node.steps || []);
         if (node.sequence) return String(row - dataStartRow + 1);
         const sourceColumn = Number(node.sourceId.replace("src-", ""));
@@ -705,7 +704,6 @@ export async function inspectExportPlan(payload: ExportPayload): Promise<ExportP
     const lastExistingRow = existingTemplateRows.length > 0
       ? Math.max(...existingTemplateRows)
       : 0;
-    // 只允许在 .xlsx / .xls 模板最后一行之后追加，且不能覆盖已有行
     const canAppendRows = (templateExtension === ".xlsx" || templateExtension === ".xls")
       && missingRowNumbers.length > 0
       && missingRowNumbers.every((rowNumber) => rowNumber > lastExistingRow);

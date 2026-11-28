@@ -120,26 +120,18 @@ export interface ExportPlanResponse {
   Plan?: ExportPlan;
 }
 
-/** 源列到目标列的映射，Agent 与导出服务共用 */
 export interface ExportMapping {
   id?: string;
   targetColId: string;
   targetName?: string;
-  /** 源列 ID；固定值或序号列可省略 */
   sourceId?: string;
   sourceLabel?: string;
-  /** 固定值：整列写入该值，优先于 sourceId */
   value?: string;
-  /** 序号：按目标数据区行号写入 1..N */
   sequence?: boolean;
   forceText?: boolean;
   steps?: SharedTransformStep[];
 }
 
-/**
- * 用户确认导出所需的完整请求。
- * 由 inspect_export_plan 生成并随计划一起返回；Agent 没有导出工具，实际执行由界面触发。
- */
 export interface ExportRequest {
   sourcePath: string;
   sourceSheetIndex?: number;
@@ -153,7 +145,6 @@ export interface ExportRequest {
   templateDataStartRow: number;
   mappings: ExportMapping[];
   planToken: string;
-  /** 由界面附加，用于把导出结果写回任务状态 */
   taskId?: string;
 }
 

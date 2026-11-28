@@ -31,10 +31,6 @@ const targetIndexOf = (targetColId: string | undefined): number => {
   return match ? Number(match[1]) : -1;
 };
 
-/**
- * 写入前对源数据做体检：只报告会直接影响写入结果的确定性问题，不改数据、不阻断流程。
- * 所有号码与姓名在提示里脱敏，保证提示可以安全地交给模型和界面。
- */
 export const collectDataQualityWarnings = (
   mappings: ExportMapping[] | undefined,
   sourceRows: SourceRowRef[],

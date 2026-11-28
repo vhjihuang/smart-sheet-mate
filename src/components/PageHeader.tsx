@@ -8,7 +8,6 @@ interface PageHeaderProps {
   actions?: ReactNode;
 }
 
-/** 页面统一顶栏：标题、说明、附加信息、右侧操作保持同一套间距和层级 */
 export const PageHeader = ({ title, description, meta, leading, actions }: PageHeaderProps) => (
   <header className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-200 bg-white px-6 py-4">
     <div className="flex min-w-0 items-center gap-3">

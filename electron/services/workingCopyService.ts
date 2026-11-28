@@ -1,9 +1,3 @@
-/**
- * 工作副本导出与恢复。
- *
- * 导出只复制工作副本，不重新解释数据；复制前后都校验文件可读且字节一致。
- * 恢复会先备份当前工作副本，避免用户误操作后无法回退。
- */
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { createHash } from "node:crypto";
@@ -17,7 +11,6 @@ import type {
 
 const BACKUP_PREFIX = "working-copy.backup-";
 const SAFETY_PREFIX = "working-copy.before-restore-";
-/** 每个任务最多保留的备份数量，避免长期使用后无限增长。 */
 const MAX_BACKUPS = 20;
 
 const verifyReadable = async (filePath: string): Promise<void> => {
@@ -64,7 +57,6 @@ export const listWorkingCopyBackups = async (
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 };
 
-/** 删除超出保留数量的旧备份；最新备份永远保留。 */
 export const pruneWorkingCopyBackups = async (
   workspace: WorkspaceInfo,
   keep = MAX_BACKUPS,
@@ -78,7 +70,6 @@ export const pruneWorkingCopyBackups = async (
       await fs.rm(backup.path, { force: true });
       removed += 1;
     } catch {
-      // 单个备份删除失败不影响后续写入
     }
   }
   return removed;
@@ -186,7 +177,6 @@ export const restoreBackup = async (
       message: `已恢复备份：${fileName}；当前状态也已另存备份`,
     };
   } catch (error) {
-    // 恢复失败时把恢复前的状态再放回去
     await fs.copyFile(safetyBackupPath, workspace.workingCopyPath).catch(() => undefined);
     return {
       ok: false,

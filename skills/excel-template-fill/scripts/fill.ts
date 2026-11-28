@@ -1,13 +1,3 @@
-/**
- * 按计划把数据写入模板，输出新文件。
- *
- * 只做机械写入：不判断表头、不改计划内容。写入前先预检模板，
- * 把计划分成「可写 / 无记录 / 已有内容」，裁掉不可写部分再交给引擎，
- * 并输出结构化失败信息与可选动作，供 Agent 判断。
- *
- * 运行前需 `npm run electron:compile`。
- * 用法：node dist-electron/skills/excel-template-fill/scripts/fill.js --plan plan.json
- */
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import XLSX from 'xlsx';
@@ -21,9 +11,7 @@ interface FillPlan {
   outputPath: string;
   sheet: number;
   writes: CellWrite[];
-  /** 默认 skip：不覆盖模板已有内容；overwrite 仅在用户明确同意时使用 */
   policy: FillPolicy;
-  /** fromSource 引用的源文件，敏感列由本地从这里取值 */
   source?: PlanSource;
 }
 
@@ -35,7 +23,6 @@ interface PlanSource {
 interface SourceRef {
   row: number;
   column: number;
-  /** 本地拼接前缀，例如学籍号的 G；模型不接触原值 */
   prefix?: string;
 }
 
@@ -108,7 +95,6 @@ const validateWrites = (value: unknown): RawWrite[] => {
     if (hasValue === hasRef) {
       throw new Error(`writes[${index}] 必须且只能提供 value 或 fromSource 之一`);
     }
-    // 身份证与电话不允许以字面值出现，必须走 fromSource 由本地取原值
     if (hasValue && /^(1\d{10}|\d{17}[\dXx]|[A-Za-z]\d{17}[\dXx])$/.test((write.value as string).trim())) {
       throw new Error(`writes[${index}] 含有完整身份证或电话号码，敏感列必须使用 fromSource 引用`);
     }
@@ -134,7 +120,6 @@ const validateWrites = (value: unknown): RawWrite[] => {
   });
 };
 
-/** 把 fromSource 引用换成本地源文件的原值；敏感列不经过模型 */
 const resolveWrites = async (writes: RawWrite[], source: PlanSource | undefined): Promise<CellWrite[]> => {
   if (!writes.some((write) => write.fromSource)) {
     return normalizeWrites(writes.map((write) => ({
@@ -216,7 +201,6 @@ const readPlan = async (planPath: string): Promise<FillPlan> => {
   return { templatePath, outputPath, sheet: sheet as number, writes, policy, source };
 };
 
-/** 把连续行压成区间，便于报告 */
 const compressRows = (rows: number[]): Array<[number, number]> => {
   const sorted = [...new Set(rows)].sort((left, right) => left - right);
   const ranges: Array<[number, number]> = [];
@@ -244,7 +228,6 @@ const groupBlocked = (cells: BlockedCell[]): BlockedGroup[] => {
     .sort((left, right) => left.column - right.column);
 };
 
-/** 输出文件被其他程序打开时，各平台报的 errno 和文案并不统一 */
 const FILE_BUSY_CODES = new Set(['EBUSY', 'EACCES', 'EPERM', 'ETXTBSY', 'EAGAIN']);
 const isFileBusy = (error: unknown): boolean => {
   const code = (error as NodeJS.ErrnoException | undefined)?.code;
@@ -253,7 +236,6 @@ const isFileBusy = (error: unknown): boolean => {
   return /EBUSY|ETXTBSY|being used by another process|locked|被占用/i.test(message);
 };
 
-/** 依据模板里的单元格记录，把计划分成可写与不可写 */
 const precheck = async (plan: FillPlan): Promise<{
   writable: CellWrite[];
   blocked: BlockedCell[];
@@ -270,7 +252,6 @@ const precheck = async (plan: FillPlan): Promise<{
   const overwritten: OverwrittenCell[] = [];
   const seen = new Set<string>();
 
-  // 引擎只能在已存在的行上新建单元格，先记下哪些行存在
   const existingRows = new Set<number>();
   for (const key of Object.keys(worksheet)) {
     if (key.startsWith('!')) continue;
@@ -294,7 +275,6 @@ const precheck = async (plan: FillPlan): Promise<{
       blocked.push({ ...write, reason: 'occupied' });
       continue;
     }
-    // 行不存在时无法新建；有记录但为空、或行存在但该格无记录，都交给引擎
     if (!hasRecord && !existingRows.has(write.row)) {
       blocked.push({ ...write, reason: 'noRecord' });
       continue;
@@ -370,7 +350,6 @@ const main = async (): Promise<void> => {
   try {
     engineReport = await exportFn(plan.templatePath, plan.outputPath, plan.sheet - 1, writable, undefined, allowOverwrite);
   } catch (error) {
-    // 输出文件被 Excel 等程序占用时，给老师一句能照做的提示
     if (isFileBusy(error)) {
       const message = `输出文件正被其他程序占用，请先关闭「${path.basename(plan.outputPath)}」再重试。`;
       process.stdout.write(`${JSON.stringify({
@@ -383,7 +362,6 @@ const main = async (): Promise<void> => {
       process.exitCode = 1;
       return;
     }
-    // 引擎的硬校验优先：预检可能低估，这里把引擎原话一并给出
     const message = error instanceof Error ? error.message : String(error);
     process.stdout.write(`${JSON.stringify({
       ok: false,

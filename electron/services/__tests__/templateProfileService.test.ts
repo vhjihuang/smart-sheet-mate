@@ -6,7 +6,7 @@ import * as XLSX from "xlsx";
 import { TemplateProfileService, type TemplateProfileLookup } from "../templateProfileService";
 import { profileColumnsToMappings } from "../../../shared/templateProfile";
 
-let tmp: string;
+let tempDirectory: string;
 let templatePath: string;
 let service: TemplateProfileService;
 
@@ -25,14 +25,14 @@ const lookup = (filePath = templatePath): TemplateProfileLookup => ({
 });
 
 beforeEach(async () => {
-  tmp = await fs.mkdtemp(path.join(os.tmpdir(), "ssm-profile-"));
-  templatePath = path.join(tmp, "template.xlsx");
+  tempDirectory = await fs.mkdtemp(path.join(os.tmpdir(), "ssm-profile-"));
+  templatePath = path.join(tempDirectory, "template.xlsx");
   writeTemplate(templatePath, ["序号", "姓名", "身份证号", "学籍号", "出生日期", "年龄", "民族"]);
-  service = new TemplateProfileService(path.join(tmp, "profiles"));
+  service = new TemplateProfileService(path.join(tempDirectory, "profiles"));
 });
 
 afterEach(async () => {
-  await fs.rm(tmp, { recursive: true, force: true });
+  await fs.rm(tempDirectory, { recursive: true, force: true });
 });
 
 describe("TemplateProfileService", () => {
@@ -47,7 +47,7 @@ describe("TemplateProfileService", () => {
     ];
     await service.saveFromMappings(lookup(), mappings);
 
-    const workingCopyPath = path.join(tmp, "working-copy.xlsx");
+    const workingCopyPath = path.join(tempDirectory, "working-copy.xlsx");
     await fs.copyFile(templatePath, workingCopyPath);
 
     const profile = await service.find(lookup(workingCopyPath));
@@ -58,14 +58,14 @@ describe("TemplateProfileService", () => {
   it("表头变化后档案失效", async () => {
     await service.saveFromMappings(lookup(), [{ targetColId: "col-1", sourceId: "src-1" }]);
 
-    const changedPath = path.join(tmp, "changed.xlsx");
+    const changedPath = path.join(tempDirectory, "changed.xlsx");
     writeTemplate(changedPath, ["序号", "姓名", "身份证号", "学籍编号", "出生日期", "年龄", "民族"]);
 
     expect(await service.find(lookup(changedPath))).toBeNull();
   });
 
   it("未映射列记为 skip，空表头单独说明", async () => {
-    const emptyHeaderPath = path.join(tmp, "empty-header.xlsx");
+    const emptyHeaderPath = path.join(tempDirectory, "empty-header.xlsx");
     writeTemplate(emptyHeaderPath, ["序号", "姓名", "身份证号", "", "年龄"]);
 
     await service.saveFromMappings(lookup(emptyHeaderPath), [
@@ -87,7 +87,7 @@ describe("TemplateProfileService", () => {
   });
 
   it("表头带空格或换行时按去空白后的列名识别，纯空白表头仍算空", async () => {
-    const messyPath = path.join(tmp, "messy-header.xlsx");
+    const messyPath = path.join(tempDirectory, "messy-header.xlsx");
     writeTemplate(messyPath, ["序号", " 姓名 ", "身份证号\n", "   ", "年龄"]);
 
     await service.saveFromMappings(lookup(messyPath), [

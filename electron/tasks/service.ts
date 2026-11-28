@@ -8,7 +8,6 @@ import { TaskRepository } from "./TaskRepository";
 let database: DatabaseSync | null = null;
 let manager: TaskManager | null = null;
 
-/** 主进程内单例；数据库放在用户数据目录，Renderer 不直接访问。 */
 export const getTaskManager = (): TaskManager => {
   if (manager) return manager;
   const databasePath = path.join(app.getPath("userData"), "tasks.sqlite");

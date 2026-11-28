@@ -1,9 +1,3 @@
-/**
- * Excel 工具层：应用内 Agent 调用引擎的唯一入口。
- *
- * 这里只做「参数校验 + 调引擎 + 组装结果」，不含任何界面与协议逻辑。
- * chatEngine 直接把这些函数挂给 AI SDK，工具定义与执行只此一份。
- */
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import * as XLSX from "xlsx";
@@ -19,9 +13,6 @@ import type { TemplateProfileService } from "../services/templateProfileService"
 import type { MatchInputBase, MatchKeyPlan } from "../../shared/studentMatch";
 import { countSourceDataRows, detectSourceStructure } from "../../shared/sourceRowSelection";
 
-// ──────────────────────────────────────────
-// 公共类型
-// ──────────────────────────────────────────
 
 export interface ToolDefinition {
   name: string;
@@ -67,9 +58,6 @@ interface SourceColumnShape {
   label: string;
 }
 
-// ──────────────────────────────────────────
-// 通用工具
-// ──────────────────────────────────────────
 
 const fileExists = async (filePath: string): Promise<boolean> => {
   try {
@@ -80,7 +68,6 @@ const fileExists = async (filePath: string): Promise<boolean> => {
   }
 };
 
-/** 脱敏：身份证、手机号、长数字串默认遮盖中段；尾部带 X 的身份证同样处理 */
 const maskValue = (value: unknown): string => {
   const text = value == null ? "" : String(value);
   if (/^\d{17}[\dXx]$/.test(text)) return `${text.slice(0, 6)}****${text.slice(-4)}`;
@@ -89,7 +76,6 @@ const maskValue = (value: unknown): string => {
   return text;
 };
 
-/** 读取模板/源文件的 Sheet 名列表（两种格式通用） */
 const readSheetNames = (workbook: XLSX.WorkBook): string[] => (workbook.SheetNames ?? []).slice();
 
 const loadWorkbookForPreview = (buffer: Buffer): XLSX.WorkBook => XLSX.read(buffer, {
@@ -98,7 +84,6 @@ const loadWorkbookForPreview = (buffer: Buffer): XLSX.WorkBook => XLSX.read(buff
   cellNF: true,
 });
 
-/** 与 excelReader.processMergedCells 等价：把合并区左上角值铺满整个区域 */
 const fillMergedCells = (worksheet: XLSX.WorkSheet): void => {
   const merges = worksheet["!merges"] ?? [];
   for (const merge of merges) {
@@ -120,7 +105,6 @@ const sheetRows = (worksheet: XLSX.WorkSheet): unknown[][] => XLSX.utils.sheet_t
   defval: "",
 }) as unknown[][];
 
-/** 表头多行时按层级用 / 连接（与前端 parseTargetColumnsFromRows 的标签口径一致） */
 const headerLabelPath = (headerRows: unknown[][], colIndex: number): string => {
   const parts: string[] = [];
   for (const row of headerRows) {
@@ -133,11 +117,6 @@ const headerLabelPath = (headerRows: unknown[][], colIndex: number): string => {
 
 const EMPTY = (label: number): string => `列${label}`;
 
-/**
- * 把工具入参归一化成导出请求。
- * 行号的 1-based → 0-based 转换统一在 exportRequest.buildExportPayload 里完成，
- * 保证计划检查和用户触发的导出走同一条路径。
- */
 const toExportRequest = (args: PlanArgs): ExportRequest => ({
   sourcePath: String(args.sourcePath ?? ""),
   sourceSheetIndex: Number(args.sourceSheetIndex ?? 1),
@@ -165,16 +144,12 @@ const toExportRequest = (args: PlanArgs): ExportRequest => ({
 
 const fail = (message: string): ToolResult => ({ ok: false, error: message });
 
-/** 档案服务由 main 进程注入，避免工具层直接依赖 electron。 */
 let templateProfileService: TemplateProfileService | null = null;
 
 export const configureTemplateProfileService = (service: TemplateProfileService | null): void => {
   templateProfileService = service;
 };
 
-// ──────────────────────────────────────────
-// 工具实现
-// ──────────────────────────────────────────
 
 const getTemplateStructure = async (args: CommonTemplateArgs): Promise<ToolResult> => {
   const templatePath = String(args.templatePath ?? "");
@@ -193,7 +168,6 @@ const getTemplateStructure = async (args: CommonTemplateArgs): Promise<ToolResul
     ? await inspectMinimalXlsTemplate(templatePath, sheetIndex, buffer)
     : await inspectMinimalXlsxTemplate(templatePath, sheetIndex, buffer);
 
-  // 目标列：有档案时直接复用确认过的语义；没有档案只给列名，不猜语义
   let targetColumns: Array<Record<string, unknown>> = [];
   let profile: { matched: boolean; updatedAt?: string } = { matched: false };
   let profileMappings: ExportMapping[] = [];
@@ -201,7 +175,6 @@ const getTemplateStructure = async (args: CommonTemplateArgs): Promise<ToolResul
   const worksheet = sheetName ? previewWorkbook.Sheets[sheetName] : undefined;
   if (worksheet) fillMergedCells(worksheet);
   const allRows: unknown[][] = worksheet ? sheetRows(worksheet) : [];
-  // 没给表头行时自动检测，避免模型凭标题行猜错数据起点
   const detection = allRows.length ? detectSourceStructure(allRows as string[][]) : null;
   const explicitStart = args.templateHeaderStartRow;
   const explicitEnd = args.templateHeaderEndRow;
@@ -242,7 +215,6 @@ const getTemplateStructure = async (args: CommonTemplateArgs): Promise<ToolResul
       { length: columnCount },
       (_, colIndex) => headerLabelPath(rows, colIndex) || EMPTY(colIndex + 1),
     );
-    // 同名表头必须显式提示：只按列名映射会把值写到错误列
     const firstSeenHeader = new Map<string, number>();
     headerNames.forEach((name, colIndex) => {
       const key = name.trim();
@@ -269,7 +241,6 @@ const getTemplateStructure = async (args: CommonTemplateArgs): Promise<ToolResul
       }).catch(() => null)
       : null;
     if (stored) {
-      // 档案里被跳过的列若表头已写明派生规则/固定值，按表头补回映射
       const columns = applyHeaderDerivations(stored.columns);
       profile = { matched: true, updatedAt: stored.updatedAt };
       profileMappings = profileColumnsToMappings(columns);
@@ -312,7 +283,6 @@ const getTemplateStructure = async (args: CommonTemplateArgs): Promise<ToolResul
     headerWarnings,
     targetColumns,
     profile,
-    /** 档案命中时可直接交给 inspect_export_plan / preview_student_match 的映射 */
     profileMappings,
     preallocated: {
       existingRowCount: existingRows.length,
@@ -443,7 +413,6 @@ const inspectPlan = async (args: PlanArgs): Promise<ToolResult> => {
     canExport: plan.canExport,
     planToken: plan.planToken,
     plan,
-    // 界面确认导出时原样提交这份请求；Agent 不持有导出工具
     exportRequest,
     issues: plan.issues,
     ...(hasExistingData ? { nextAction: "use_match_correction" } : {}),
@@ -460,9 +429,6 @@ const inspectPlan = async (args: PlanArgs): Promise<ToolResult> => {
   };
 };
 
-// ──────────────────────────────────────────
-// 学生匹配：AI 提出匹配键，程序做确定性校验
-// ──────────────────────────────────────────
 
 const toMatchInput = (args: MatchArgs): MatchInputBase => ({
   sourcePath: String(args.sourcePath ?? ""),
@@ -536,7 +502,6 @@ const previewStudentMatchTool = async (args: MatchArgs): Promise<ToolResult> => 
         mappingsFromProfile = mappings.length > 0;
       }
     } else if (stored) {
-      // 档案里表头已写明派生规则的列，即使模型漏写也要补进预览与应用
       mappings = mergeHeaderDerivations(stored.columns, mappings);
     }
     const preview = await previewStudentMatch(
@@ -544,7 +509,6 @@ const previewStudentMatchTool = async (args: MatchArgs): Promise<ToolResult> => 
       prepared.keys,
       mappings,
     );
-    // 只把脱敏样例交给模型，完整匹配结果留在本机供界面处理
     const samples = preview.rows
       .filter((row) => row.status !== "matched")
       .slice(0, 3)
@@ -569,9 +533,6 @@ const previewStudentMatchTool = async (args: MatchArgs): Promise<ToolResult> => 
   }
 };
 
-// ──────────────────────────────────────────
-// 工具定义与分发
-// ──────────────────────────────────────────
 
 const MAPPING_SCHEMA: JSONSchema7 = {
   type: "array",
@@ -674,7 +635,6 @@ export interface MatchCellEditSuggestResult {
   message?: string;
 }
 
-/** 行级人工改值的落盘能力由主进程注入：工具层只负责校验参数与转述结果。 */
 let matchCellEditHandler: ((taskId: string, edits: MatchCellEditInput[]) => Promise<MatchCellEditSuggestResult>) | null = null;
 
 export const configureMatchCellEditHandler = (

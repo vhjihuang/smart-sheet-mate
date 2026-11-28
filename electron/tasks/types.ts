@@ -1,4 +1,3 @@
-/** 任务状态机与持久化模型的公共类型。 */
 
 export type TaskStatus =
   | "CREATED"
@@ -63,7 +62,6 @@ export interface AuditLog {
 
 export type ChatMessageRole = "user" | "assistant" | "tool" | "error";
 
-/** 持久化到任务库的对话消息，用于打开旧任务时恢复工作台。 */
 export interface ChatMessage {
   id: string;
   taskId: string;

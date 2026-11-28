@@ -1,9 +1,3 @@
-/**
- * 导出服务：只接受用户在界面确认后的请求。
- *
- * Agent 不持有导出工具；本服务不暴露给模型，只由主进程 IPC 调用。
- * 执行前重新生成计划并比对 planToken，防止参数或文件在确认后发生变化。
- */
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { createHash } from "node:crypto";
@@ -54,7 +48,6 @@ export const executeExport = async (
     return fail("为保护源文件，请选择其他导出位置");
   }
 
-  // 二次校验：重新生成计划，拒绝过期或绕过确认的请求
   const response = await inspectExportPlan(payload);
   if (response.Status !== 1 || !response.Plan) {
     return fail(response.Message || "填入计划检查失败");

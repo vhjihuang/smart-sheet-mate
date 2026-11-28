@@ -8,21 +8,21 @@ import { openTaskDatabase } from "../database";
 import { TaskManager } from "../TaskManager";
 import { TaskRepository } from "../TaskRepository";
 
-let tmp: string;
+let tempDirectory: string;
 let dbPath: string;
 let db: DatabaseSync;
 let manager: TaskManager;
 
 beforeEach(async () => {
-  tmp = await fs.mkdtemp(path.join(os.tmpdir(), "ssm-tasks-"));
-  dbPath = path.join(tmp, "tasks.sqlite");
+  tempDirectory = await fs.mkdtemp(path.join(os.tmpdir(), "ssm-tasks-"));
+  dbPath = path.join(tempDirectory, "tasks.sqlite");
   db = openTaskDatabase(dbPath);
   manager = new TaskManager(new TaskRepository(db));
 });
 
 afterEach(async () => {
   db.close();
-  await fs.rm(tmp, { recursive: true, force: true });
+  await fs.rm(tempDirectory, { recursive: true, force: true });
 });
 
 describe("TaskManager", () => {
@@ -129,7 +129,6 @@ describe("TaskManager", () => {
     expect(manager.listIssues(task.id).every((issue) => issue.status === "resolved")).toBe(true);
     expect(manager.listAudit(task.id).some((log) => log.action === "task.issues_auto_resolved")).toBe(true);
 
-    // 已归档的问题不应被重复统计
     expect(manager.resolveOpenIssues(task.id, "导出成功")).toBe(0);
   });
 

@@ -62,7 +62,6 @@ const STRUCTURE_IGNORED_RECORDS = new Set<number>([
   RECORD.BOUNDSHEET,
   RECORD.INDEX,
   RECORD.DBCELL,
-  // SST 只存文本内容，且会主动擦除无人引用的旧值，不属于结构
   RECORD.SST,
   RECORD.CONTINUE,
   ...SINGLE_CELL_RECORDS,
@@ -258,7 +257,6 @@ interface MultiRkCell {
   rk: Buffer;
 }
 
-/** MULRK 拆成单格：覆盖其中某个单元格时需要逐格重写，其余格保留原 RK 值 */
 const expandMultiRk = (record: BiffRecord): MultiRkCell[] => {
   if (record.id !== RECORD.MULRK || record.payload.length < 12) return [];
   const row = record.payload.readUInt16LE(0);
@@ -526,7 +524,6 @@ const makeLabel = (
   return makeRecord(RECORD.LABEL, payload);
 };
 
-/** 单格 RK 记录：拆分 MULRK 时用于保留非目标格的原值 */
 const makeRk = (row: number, column: number, xf: number, rk: Buffer): Buffer => {
   const payload = Buffer.alloc(10);
   payload.writeUInt16LE(row, 0);
@@ -536,7 +533,6 @@ const makeRk = (row: number, column: number, xf: number, rk: Buffer): Buffer => 
   return makeRecord(RECORD.RK, payload);
 };
 
-/** 复制既有 ROW 记录的行高、行样式，仅把行号改成新行 */
 const makeRowRecord = (sourcePayload: Buffer, row: number): Buffer => {
   const payload = sourcePayload.length >= 16 ? Buffer.from(sourcePayload) : Buffer.alloc(16);
   if (sourcePayload.length < 16) payload.writeUInt16LE(0x00ff, 6);
@@ -544,7 +540,6 @@ const makeRowRecord = (sourcePayload: Buffer, row: number): Buffer => {
   return makeRecord(RECORD.ROW, payload);
 };
 
-/** DIMENSION 的 rwMac 是最后一行行号 + 1，需要扩展，否则 Excel 可能不显示追加内容 */
 const makeDimensionRecord = (
   sourcePayload: Buffer,
   lastRowIndex: number,
@@ -617,12 +612,6 @@ const assertEqual = (left: unknown, right: unknown, message: string): void => {
 
 type CharRange = { buffer: Buffer; start: number; end: number };
 
-/**
- * 在 SST + CONTINUE 分段上顺序读取字符串，只记录字符数据所在区间。
- * 覆盖单元格后新值写成 LABEL，旧 SST 条目会失去引用但仍留在文件里，
- * 用 strings/十六进制工具能翻出旧姓名、证件号；这里把这些字符清零，
- * 不改 SST 条目结构、条目数量和任何偏移，因此不会让索引错位。
- */
 const createSstCursor = (segments: Buffer[], startOffset: number) => {
   let segmentIndex = 0;
   let position = startOffset;
@@ -647,7 +636,6 @@ const createSstCursor = (segments: Buffer[], startOffset: number) => {
     return Buffer.concat(parts);
   };
 
-  /** 字符串字符跨到 CONTINUE 时，首字节是字符宽度标志，不属于字符内容 */
   const readCharacters = (byteLength: number, expectedWidth: 1 | 2): CharRange[] | null => {
     const ranges: CharRange[] = [];
     let remaining = byteLength;
@@ -659,7 +647,6 @@ const createSstCursor = (segments: Buffer[], startOffset: number) => {
         segmentIndex += 1;
         if (!segments[segmentIndex]) return null;
         const option = segments[segmentIndex][0];
-        // 宽度中途切换过于罕见，保守放弃擦除，保留原样
         if ((option === 1 ? 2 : 1) !== expectedWidth) return null;
         position = 1;
         continue;
@@ -718,12 +705,10 @@ const createSstCursor = (segments: Buffer[], startOffset: number) => {
   return { readString };
 };
 
-/** 返回被擦除的字符串条数；只处理已无 LABELSST 引用的条目 */
 const scrubUnreferencedSstStrings = (stream: Buffer): number => {
   const records = parseRecords(stream);
   const used = new Set<number>();
   for (const record of records) {
-    // LABELSST: row(2) col(2) xf(2) isst(4)
     if (record.id === RECORD.LABELSST && record.payload.length >= 10) {
       used.add(record.payload.readUInt32LE(6));
     }
@@ -791,7 +776,6 @@ export async function exportMinimalXls(
   });
   const cells = collectCellRecords(context, sheetIndex);
   const cellMap = new Map(cells.map((cell) => [cellAddress(cell.row, cell.column), cell]));
-  // 有 ROW 记录的行也算模板已存在的行，避免追加时生成重复 ROW 记录
   const rowRecordRows = new Set(
     context.records
       .filter((record) => (
@@ -804,9 +788,7 @@ export async function exportMinimalXls(
   );
   const existingRows = new Set([...cells.map((cell) => cell.row), ...rowRecordRows]);
   const lastExistingRow = Math.max(-1, ...existingRows);
-  // 只有用户明确授权覆盖的地址才放行，其余非空格仍然拒绝
   const overwriteSet = new Set(allowOverwrite.map((address) => address.toUpperCase()));
-  // 模板该行存在、但目标列没有单元格记录时，允许新建；行不存在时仅在末尾追加模式下放行
   const missingCells: Array<{ address: string; row: number; column: number }> = [];
   const appendCells: Array<{ address: string; row: number; column: number }> = [];
   const appendedRowIndexes = new Set<number>();
@@ -840,7 +822,6 @@ export async function exportMinimalXls(
   );
   const decisionMap = new Map(decisions.map((decision) => [decision.address, decision]));
 
-  /** 新建单元格的样式：优先沿用同列上一行，其次同行，最后同列任意位置 */
   const xfForNewCell = (row: number, column: number): number => {
     const sameColumn = cells
       .filter((cell) => cell.column === column && cell.row < row)
@@ -856,7 +837,6 @@ export async function exportMinimalXls(
     return anyInColumn ? anyInColumn.xf : 15;
   };
 
-  /** 记录的第一个单元格坐标，用于确定新建单元格的插入位置 */
   const recordFirstCell = (record: BiffRecord): { row: number; column: number } | undefined => {
     const single = getSingleCell(record);
     if (single) return { row: single.row, column: single.column };
@@ -866,7 +846,6 @@ export async function exportMinimalXls(
     return undefined;
   };
 
-  /** 新建单元格没有既有格式，沿用同列上一行的写入类型；值必须用自己的 */
   const decisionForNewCell = (row: number, column: number): MinimalWriteTypeDecision => {
     const address = cellAddress(row, column);
     const write = targets.get(address);
@@ -904,7 +883,6 @@ export async function exportMinimalXls(
   const pushMissingCell = (item: { row: number; column: number }) => {
     outputRecords.push(replacementFor(item.row, item.column, xfForNewCell(item.row, item.column), true));
   };
-  // 单元格记录必须按行、列递增排列，新建记录插到第一个排在它之后的记录之前
   const flushMissingBefore = (row: number, column: number) => {
     while (missingIndex < missingCells.length) {
       const item = missingCells[missingIndex];
@@ -921,7 +899,6 @@ export async function exportMinimalXls(
   };
 
   const lastAppendedRow = Math.max(lastExistingRow, ...appendedRowIndexes);
-  /** 追加行沿用最近一条 ROW 记录的行高与行样式 */
   const rowRecordPayloadFor = (row: number): Buffer => {
     const source = context.records
       .filter((record) => (
@@ -936,7 +913,6 @@ export async function exportMinimalXls(
       ))[0];
     return source?.payload ?? Buffer.alloc(16);
   };
-  /** 追加行记录必须放在工作表 EOF 之前，并按行号升序、列号升序排列 */
   const buildAppendRecords = (): Buffer[] => {
     const records: Buffer[] = [];
     [...appendedRowIndexes]
@@ -961,7 +937,6 @@ export async function exportMinimalXls(
     } else if (record.offset >= end) {
       flushAllMissing();
     }
-    // 工作表 EOF 之前必须写完所有新行，否则记录会落到子流之外
     if (inTargetSheet && record.id === RECORD.EOF && !appendBlockInserted) {
       flushAllMissing();
       if (appendCells.length > 0) outputRecords.push(...buildAppendRecords());
@@ -974,7 +949,6 @@ export async function exportMinimalXls(
     if (inTargetSheet && [RECORD.INDEX, RECORD.DBCELL].includes(record.id as 0x020b | 0x00d7)) {
       continue;
     }
-    // 已存在的单元格记录：只有用户明确授权覆盖的目标格才重写，其余记录原样保留
     if (inTargetSheet && SINGLE_CELL_RECORDS.has(record.id)) {
       const cell = getSingleCell(record);
       if (cell && targets.has(cellAddress(cell.row, cell.column))) {
@@ -1021,7 +995,6 @@ export async function exportMinimalXls(
       return makeRecord(record.id, payload);
     }));
   }
-  // 覆盖过的旧值会留在 SST 里，擦掉已无引用的字符串内容，避免被文本工具恢复出来
   scrubUnreferencedSstStrings(outputStream);
 
   context.workbookEntry.content = outputStream;
@@ -1065,7 +1038,6 @@ export async function exportMinimalXls(
     && structuralFingerprint(context.records) !== structuralFingerprint(outputContext.records)) {
     throw new Error("导出后 BIFF 工作簿结构发生预期外变化，已停止保存");
   }
-  // 新建单元格时结构指纹必然变化，改为逐个核对：新增格确实产生，且只落在目标格上
   const createdCells = [...missingCells, ...appendCells];
   if (createdCells.length > 0) {
     const outputAddresses = new Set(

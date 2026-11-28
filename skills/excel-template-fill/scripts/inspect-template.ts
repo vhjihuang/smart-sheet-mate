@@ -1,12 +1,3 @@
-/**
- * 解析 Excel 模板为结构化 JSON，供 Agent 判断。
- *
- * 只输出事实：Sheet、行文本、合并、列宽、数字格式、已占用单元格、说明区候选。
- * 不判断表头、数据区或容量——那些交给 Agent。
- *
- * 运行前需 `npm run electron:compile`，编译产物在
- * dist-electron/skills/excel-template-fill/scripts/inspect-template.js
- */
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import XLSX from 'xlsx';
@@ -33,7 +24,6 @@ const parseArgs = (argv: string[]): InspectArgs => {
   return args;
 };
 
-/** 数字格式代码 → 粗分类 */
 const formatCategory = (code?: string | number): string => {
   const text = String(code ?? '').trim();
   if (!text || text.toLowerCase() === 'general') return 'general';
@@ -48,9 +38,6 @@ interface RowView {
   cells: string[];
 }
 
-/**
- * 保留原始单元格，不铺满合并区：铺满会把一个标题变成十几份重复文本，误导判断。
- */
 const collectRows = (worksheet: XLSX.WorkSheet): RowView[] => {
   const raw = XLSX.utils.sheet_to_json<unknown[]>(worksheet, { header: 1, raw: false, defval: '' });
   const rows: RowView[] = [];
@@ -73,7 +60,6 @@ const collectColumnWidths = (worksheet: XLSX.WorkSheet): Array<number | null> =>
   (worksheet['!cols'] ?? []).map((col) => col?.wch ?? null)
 );
 
-/** 每列出现最多的非空数字格式 */
 const collectColumnFormats = (worksheet: XLSX.WorkSheet) => {
   const counters = new Map<number, Map<string, number>>();
   for (const [address, cell] of Object.entries(worksheet)) {
@@ -100,7 +86,6 @@ interface TextBlock {
   text: string;
 }
 
-/** 单行单格且文本较长，视为说明文本；连续行合并成块 */
 const collectTextBlocks = (rows: RowView[]): TextBlock[] => {
   const blocks: TextBlock[] = [];
   for (const item of rows) {
@@ -122,7 +107,6 @@ const addressToCell = (address: string) => {
   return { row: r + 1, col: c + 1, kind: 'value' };
 };
 
-/** 说明类 Sheet 的识别只按名称，不判断其内容如何书写 */
 const INSTRUCTION_SHEET_PATTERN = /说明|注意|规则|填写|填报|经验/;
 const MAX_INSTRUCTION_LINES = 500;
 
@@ -132,7 +116,6 @@ interface InstructionSheet {
   lines: string[];
 }
 
-/** 把说明类 Sheet 的逐行文本全文带出，交给 Agent 判断 */
 const collectInstructionSheets = (workbook: XLSX.WorkBook): {
   sheets: InstructionSheet[];
   truncated: boolean;

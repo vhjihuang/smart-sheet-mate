@@ -152,7 +152,6 @@ export function SheetPreviewDialog({
                         const anchor = anchors.get(key);
                         const cellStyle = cell?.style;
                         const changed = Boolean(cell?.changed);
-                        // .xls 读不到对齐信息，缺省统一居中，避免同一张表左右混杂
                         const style: CSSProperties = {
                           whiteSpace: cellStyle?.wrapText === false ? "nowrap" : "pre-wrap",
                           wordBreak: "break-word",

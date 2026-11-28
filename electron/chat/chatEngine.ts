@@ -4,12 +4,6 @@ import { streamText, isStepCount, jsonSchema, tool, type ModelMessage, type Tool
 import { createLlmModel, loadLlmConfig } from './llmConfig';
 import { TOOL_DEFINITIONS, runTool } from '../tools/excelTools';
 
-/**
- * 对话驱动的填入引擎。
- *
- * 模型只负责读结构、判断字段关系、生成并校验填入计划。
- * Agent 没有导出工具：计划通过后由用户在界面确认，主进程再调用 exportService 执行。
- */
 export type ChatEvent =
   | { type: 'text-delta'; text: string }
   | { type: 'tool-call'; toolCallId: string; toolName: string; input: unknown }
@@ -17,7 +11,6 @@ export type ChatEvent =
   | { type: 'done' }
   | { type: 'error'; message: string };
 
-/** 打开旧任务时用于恢复模型上下文的最小历史。 */
 export interface ChatSeedMessage {
   role: 'user' | 'assistant';
   content: string;
@@ -25,9 +18,7 @@ export interface ChatSeedMessage {
 
 type Emit = (event: ChatEvent) => void;
 
-/** 主进程可挂的任务审计钩子；chatEngine 本身不依赖任务层。 */
 export interface ChatRuntimeHooks {
-  /** 在工具执行前改写参数，例如把 templatePath 指向任务工作副本 */
   prepareToolArgs?: (toolName: string, input: unknown) => unknown;
   onToolStart?: (toolName: string, input: unknown) => string | null | void;
   onToolResult?: (executionId: string | null, toolName: string, output: unknown) => void;
@@ -40,7 +31,6 @@ interface ChatSession {
 
 const sessions = new Map<string, ChatSession>();
 
-/** 正在跑的轮次，用户点“停止生成”时用来中断流式请求 */
 const activeTurns = new Map<string, AbortController>();
 
 const getSession = (sessionId: string): ChatSession => {
@@ -51,9 +41,6 @@ const getSession = (sessionId: string): ChatSession => {
   return created;
 };
 
-// ──────────────────────────────────────────
-// 工具层：与应用内 Agent 同进程，工具定义与执行只此一份
-// ──────────────────────────────────────────
 
 const buildTools = (hooks?: ChatRuntimeHooks): ToolSet => Object.fromEntries(
   TOOL_DEFINITIONS.map((definition) => [
@@ -82,18 +69,13 @@ export const closeChatEngine = (): Promise<void> => {
   return Promise.resolve();
 };
 
-// ──────────────────────────────────────────
-// 判断依据：SKILL.md 是唯一来源，应用内 Agent 与外部 Agent 共用
-// ──────────────────────────────────────────
 
 let skillPrompt: string | undefined;
 let skillLoaded = false;
 
-/** 读取打包后的 SKILL.md 正文（去掉 YAML frontmatter）作为系统指令 */
 const loadSkillPrompt = (): string | undefined => {
   if (skillLoaded) return skillPrompt;
   skillLoaded = true;
-  // 编译后路径为 dist-electron/electron/chat，运行时资源在 dist-electron/skills
   const skillPath = path.join(__dirname, '../../skills/excel-template-fill/SKILL.md');
   try {
     skillPrompt = fs
@@ -101,16 +83,12 @@ const loadSkillPrompt = (): string | undefined => {
       .replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, '')
       .trim();
   } catch {
-    // 缺失时不影响对话，只是没有流程指引；打日志避免流程规则悄悄失效
     console.warn('[chat] 未能加载 SKILL.md：', skillPath);
     skillPrompt = undefined;
   }
   return skillPrompt;
 };
 
-// ──────────────────────────────────────────
-// 单轮对话
-// ──────────────────────────────────────────
 
 const runTurn = async (
   session: ChatSession,
@@ -123,9 +101,7 @@ const runTurn = async (
   const result = streamText({
     model,
     tools: buildTools(hooks),
-    // 判断流程来自同一份 SKILL.md，不在这里硬编码
     system: loadSkillPrompt(),
-    // streamText 默认只跑一步工具循环，读结构 → 判断 → 出计划需要多步串起来
     stopWhen: isStepCount(10),
     messages: session.messages,
     abortSignal: signal,
@@ -170,22 +146,18 @@ const guardedRunTurn = async (
   try {
     await runTurn(session, emit, hooks, controller.signal);
   } catch (error) {
-    // 用户主动停止不算报错，只是这轮没有结果
     cancelled = controller.signal.aborted;
     if (!cancelled) emit({ type: 'error', message: friendlyChatError(error) });
   } finally {
     activeTurns.delete(sessionId);
     if (cancelled) {
-      // 回滚这一轮的用户消息，重试时不会把同一句话发两遍
       const last = session.messages[session.messages.length - 1];
       if (last?.role === 'user') session.messages.pop();
     }
-    // 无论成功、失败还是取消都发 done，前端据此解除 busy 和运行中状态
     emit({ type: 'done' });
   }
 };
 
-/** 把供应商的原始报错翻译成用户能照做的提示，覆盖 Key 缺失、额度用尽、限流、上下文超长与网络问题。 */
 export const friendlyChatError = (error: unknown): string => {
   const raw = error instanceof Error ? error.message : String(error);
   const text = raw.toLowerCase();
@@ -223,7 +195,6 @@ export const sendChatMessage = async (
   seed?: ChatSeedMessage[],
 ): Promise<void> => {
   const session = getSession(sessionId);
-  // 新会话才需要恢复历史，避免同一会话里重复注入
   if (session.messages.length === 0 && seed && seed.length > 0) {
     const history: ModelMessage[] = seed.map((item) => (
       item.role === 'user'
@@ -238,7 +209,6 @@ export const sendChatMessage = async (
   await guardedRunTurn(sessionId, session, emit, hooks, controller);
 };
 
-/** 中断当前轮次；返回 false 表示没有正在跑的请求 */
 export const cancelChatSession = (sessionId: string): boolean => {
   const controller = activeTurns.get(sessionId);
   if (!controller) return false;

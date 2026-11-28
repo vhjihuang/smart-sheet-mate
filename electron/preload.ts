@@ -2,24 +2,16 @@ import { contextBridge, ipcRenderer } from 'electron';
 
 type IpcPayload = Record<string, unknown>;
 
-/**
- * Preload 安全桥接层
- * 通过 contextBridge 将 IPC 方法安全暴露给渲染进程
- * 渲染进程通过 window.electronAPI.xxx() 调用
- */
 contextBridge.exposeInMainWorld('electronAPI', {
-  // ── 文件选择 ──
   Excel_Original_Select: () =>
     ipcRenderer.invoke('excel:selectSource'),
 
   Excel_Template_Load: () =>
     ipcRenderer.invoke('excel:loadTemplate'),
 
-  // ── 用户确认后导出 ──
   Excel_Export: (params: IpcPayload) =>
     ipcRenderer.invoke('excel:export', params),
 
-  // ── 对话（AI 生成计划）──
   Chat_Config: () =>
     ipcRenderer.invoke('chat:config'),
 
@@ -35,7 +27,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
   Chat_Cancel: (params: IpcPayload) =>
     ipcRenderer.invoke('chat:cancel', params),
 
-  // ── 任务状态 ──
   Task_Get: (params: IpcPayload) =>
     ipcRenderer.invoke('task:get', params),
 
@@ -63,7 +54,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
   Task_ResolveIssue: (params: IpcPayload) =>
     ipcRenderer.invoke('task:resolveIssue', params),
 
-  // ── 学生匹配（本地完整结果，不经过模型）──
   Student_InspectMatchKeys: (params: IpcPayload) =>
     ipcRenderer.invoke('student:inspectMatchKeys', params),
 
@@ -94,7 +84,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
   Task_ListWorkingCopyBackups: (params: IpcPayload) =>
     ipcRenderer.invoke('task:listWorkingCopyBackups', params),
 
-  /** 订阅匹配处理结果变更（对话里标记的人工改值落盘后通知页面刷新） */
   Student_OnResolutionsChanged: (callback: (payload: unknown) => void) => {
     const listener = (_event: unknown, payload: unknown) => callback(payload);
     ipcRenderer.on('student:resolutionsChanged', listener);
@@ -103,7 +92,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
     };
   },
 
-  /** 订阅对话流事件，返回取消订阅函数 */
   Chat_OnEvent: (callback: (payload: unknown) => void) => {
     const listener = (_event: unknown, payload: unknown) => callback(payload);
     ipcRenderer.on('chat:event', listener);

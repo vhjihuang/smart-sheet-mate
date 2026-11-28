@@ -3,9 +3,6 @@ import * as XLSX from 'xlsx';
 import * as fs from 'fs';
 import * as path from 'path';
 
-// ══════════════════════════════════════════
-// 类型定义
-// ══════════════════════════════════════════
 
 interface MergeRange {
   startRow: number;
@@ -44,14 +41,7 @@ interface TemplateLoadResult {
   };
 }
 
-// ══════════════════════════════════════════
-// 合并单元格处理
-// ══════════════════════════════════════════
 
-/**
- * 处理 Excel 合并单元格：将合并区域的左上角值填充到所有子单元格
- * 教师的上级模板经常使用合并单元格作为多级表头
- */
 function processMergedCells(ws: XLSX.WorkSheet): void {
   const merges = ws['!merges'] || [];
 
@@ -63,7 +53,7 @@ function processMergedCells(ws: XLSX.WorkSheet): void {
 
     for (let r = merge.s.r; r <= merge.e.r; r++) {
       for (let c = merge.s.c; c <= merge.e.c; c++) {
-        if (r === merge.s.r && c === merge.s.c) continue; // 跳过原始单元格
+        if (r === merge.s.r && c === merge.s.c) continue;
         const addr = XLSX.utils.encode_cell({ r, c });
         ws[addr] = { v: originValue, t: originType };
       }
@@ -71,10 +61,6 @@ function processMergedCells(ws: XLSX.WorkSheet): void {
   }
 }
 
-/**
- * 提取合并单元格范围，过滤掉超出预览行数限制的项
- * 避免前端渲染时 merges 引用不存在的行索引
- */
 function extractMerges(ws: XLSX.WorkSheet, rowLimit: number): MergeRange[] {
   const merges = ws['!merges'] || [];
   return merges
@@ -87,10 +73,6 @@ function extractMerges(ws: XLSX.WorkSheet, rowLimit: number): MergeRange[] {
     }));
 }
 
-/**
- * 提取列宽（像素），来自 SheetJS 的 !cols 字段
- * 缺失或非数字的项返回 0，由前端兜底（均分或按内容自适应）
- */
 function extractColWidths(ws: XLSX.WorkSheet, colCount: number): ColWidths {
   const cols = ws['!cols'] || [];
   const widths: ColWidths = [];
@@ -101,13 +83,7 @@ function extractColWidths(ws: XLSX.WorkSheet, colCount: number): ColWidths {
   return widths;
 }
 
-// ══════════════════════════════════════════
-// 源文件流水线
-// ══════════════════════════════════════════
 
-/**
- * S1: 选择源文件（只选路径，不读数据）
- */
 export async function selectSourceFile(win: BrowserWindow): Promise<{
   SelectStatus: number;
   FilePath?: string;
@@ -126,13 +102,11 @@ export async function selectSourceFile(win: BrowserWindow): Promise<{
     });
 
     if (result.canceled || !result.filePaths.length) {
-      // 用户取消 ≠ 错误，静默返回
       return { SelectStatus: 0, Message: '' };
     }
 
     const filePath = result.filePaths[0];
 
-    // 检查文件是否可访问
     try {
       await fs.promises.access(filePath, fs.constants.R_OK);
     } catch {
@@ -146,14 +120,7 @@ export async function selectSourceFile(win: BrowserWindow): Promise<{
   }
 }
 
-// ══════════════════════════════════════════
-// 模板流水线（独立于源文件）
-// ══════════════════════════════════════════
 
-/**
- * T1: 上传并加载模板文件（选择 + 读取一步完成）
- * 返回格式与原 Go 后端 TemplateResponse 兼容
- */
 export async function loadTemplateFile(win: BrowserWindow): Promise<TemplateLoadResult> {
   try {
     const result = await dialog.showOpenDialog(win, {
@@ -181,7 +148,6 @@ export async function loadTemplateFile(win: BrowserWindow): Promise<TemplateLoad
       };
     }
 
-    // 检查文件可访问
     try {
       await fs.promises.access(filePath, fs.constants.R_OK);
     } catch {
@@ -226,7 +192,6 @@ export async function loadTemplateFile(win: BrowserWindow): Promise<TemplateLoad
         })),
       }));
 
-      // 模板预览也保留合并信息，便于前端还原视觉
       const rowLimit = Math.min(rawRows.length, 1000);
       const merges = extractMerges(ws, rowLimit);
       const colWidths = extractColWidths(ws, colCount);
@@ -257,10 +222,10 @@ export async function loadTemplateFile(win: BrowserWindow): Promise<TemplateLoad
       },
     };
   } catch (err: unknown) {
-    const msg = err instanceof Error ? err.message : '';
-    if (msg.includes('password') || msg.includes('encrypt')) {
+    const loadErrorMessage = err instanceof Error ? err.message : '';
+    if (loadErrorMessage.includes('password') || loadErrorMessage.includes('encrypt')) {
       return { LoadStatus: 0, FilePath: '', Message: '不支持加密的模板文件' };
     }
-    return { LoadStatus: 0, FilePath: '', Message: `模板加载失败: ${msg}` };
+    return { LoadStatus: 0, FilePath: '', Message: `模板加载失败: ${loadErrorMessage}` };
   }
 }

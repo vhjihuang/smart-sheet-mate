@@ -35,7 +35,6 @@ describe("OOXML 原文件最小修改导出", () => {
   beforeAll(async () => {
     await fs.mkdir(tempRoot, { recursive: true });
     const workbook = new ExcelJS.Workbook();
-    // ExcelJS 类型声明未覆盖 calcMode，仅在类型层面断言以保留原用例写法
     (workbook as ExcelJS.Workbook & { calcMode?: string }).calcMode = "manual";
     const dataSheet = workbook.addWorksheet("数据填报");
     dataSheet.getCell("A1").value = "姓名";
@@ -46,7 +45,6 @@ describe("OOXML 原文件最小修改导出", () => {
       cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFFCE8B2" } };
       cell.border = { bottom: { style: "thin", color: { argb: "FF666666" } } };
     });
-    // ExcelJS 运行时存在 dataValidations 集合，但类型声明未暴露
     (dataSheet as ExcelJS.Worksheet & {
       dataValidations: { add(range: string, validation: ExcelJS.DataValidation): void };
     }).dataValidations.add("B2:B3", {
@@ -62,7 +60,6 @@ describe("OOXML 原文件最小修改导出", () => {
       priority: 1,
       style: { font: { bold: true } },
     };
-    // ExcelJS 运行时支持为文本规则指定自定义 formulae，但类型声明未暴露
     (containsTextRule as ExcelJS.ContainsTextRuleType & { formulae?: string[] }).formulae = [
       "NOT(ISERROR(SEARCH(\"张\",A2)))",
     ];

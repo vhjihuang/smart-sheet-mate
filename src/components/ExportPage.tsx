@@ -31,7 +31,6 @@ export const ExportPage = ({ taskId, onBack, onOpenMatch, onTaskChanged }: Expor
   const [resolvingIssueId, setResolvingIssueId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  // 最近一次导出的文件路径，用于“打开文件 / 打开所在文件夹”
   const [lastOutputPath, setLastOutputPath] = useState<string | null>(null);
   const [restoreOpen, setRestoreOpen] = useState(false);
 

@@ -7,7 +7,7 @@ import ExcelJS from "exceljs";
 import { configureTemplateProfileService, runTool, TOOL_DEFINITIONS } from "../excelTools";
 import { TemplateProfileService } from "../../services/templateProfileService";
 
-let tmp: string;
+let tempDirectory: string;
 let sourcePath: string;
 let templatePath: string;
 
@@ -31,9 +31,9 @@ const planArgs = () => ({
 });
 
 beforeEach(async () => {
-  tmp = await fs.mkdtemp(path.join(os.tmpdir(), "ssm-tools-"));
-  sourcePath = path.join(tmp, "花名册.xlsx");
-  templatePath = path.join(tmp, "登记表.xlsx");
+  tempDirectory = await fs.mkdtemp(path.join(os.tmpdir(), "ssm-tools-"));
+  sourcePath = path.join(tempDirectory, "花名册.xlsx");
+  templatePath = path.join(tempDirectory, "登记表.xlsx");
 
   const sourceBook = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(sourceBook, XLSX.utils.aoa_to_sheet([
@@ -65,7 +65,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   configureTemplateProfileService(null);
-  await fs.rm(tmp, { recursive: true, force: true });
+  await fs.rm(tempDirectory, { recursive: true, force: true });
 });
 
 describe("excelTools", () => {
@@ -185,7 +185,7 @@ describe("excelTools", () => {
       process.cwd(),
       "fixtures/template-corpus/real-2026-summary/template-partial.xls",
     );
-    const service = new TemplateProfileService(path.join(tmp, "profiles"));
+    const service = new TemplateProfileService(path.join(tempDirectory, "profiles"));
     await service.saveFromMappings(
       {
         templatePath: fixture,
@@ -210,7 +210,6 @@ describe("excelTools", () => {
     });
 
     expect(result.profile).toMatchObject({ matched: true });
-    // 表头可确定的序号、固定值、身份证派生列会补进档案映射
     expect((result.profileMappings as Array<{ targetColId: string }>).map((mapping) => mapping.targetColId))
       .toEqual(["col-0", "col-5", "col-6", "col-7", "col-8"]);
 
@@ -246,7 +245,7 @@ describe("excelTools", () => {
   });
 
   it("重复列名要显式提示，不能只按列名映射", async () => {
-    const duplicatePath = path.join(tmp, "重复表头.xlsx");
+    const duplicatePath = path.join(tempDirectory, "重复表头.xlsx");
     const book = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([
       ["序号", "姓名", "身份证号", "姓名"],
@@ -288,7 +287,7 @@ describe("excelTools", () => {
 
   it("模板文件不存在时返回友好错误", async () => {
     const result = await runTool("get_template_structure", {
-      templatePath: path.join(tmp, "不存在.xlsx"),
+      templatePath: path.join(tempDirectory, "不存在.xlsx"),
       templateSheetIndex: 0,
     });
 

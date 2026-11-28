@@ -1,12 +1,3 @@
-/**
- * 学生匹配的确定性执行层。
- *
- * 这里不判断“姓名是不是同一个人”，只按 AI 给出的匹配键计算结果：
- * - 键是否唯一、覆盖多少、哪些行歧义/冲突；
- * - 仅姓名等非唯一标识不自动合并；
- * - 冲突只报告，不自动覆盖。
- * 所有返回值都不包含学生姓名、证件号等原始值，避免随工具结果发给远程模型。
- */
 import * as fs from "node:fs/promises";
 import * as XLSX from "xlsx";
 import { selectSourceRows } from "../../shared/sourceRowSelection";
@@ -47,13 +38,11 @@ const columnIndex = (id: string, prefix: "src" | "col"): number => {
   return match ? Number(match[1]) : -1;
 };
 
-/** 只做确定性的文本归一化：全角转半角、去空白、统一大小写。 */
 export const normalizeMatchValue = (value: unknown): string => String(value ?? "")
   .replace(/[\uFF01-\uFF5E]/g, (char) => String.fromCharCode(char.charCodeAt(0) - 0xfee0))
   .replace(/\s+/g, "")
   .toUpperCase();
 
-/** 工具结果里只出现脱敏值，例如 张*、9900********0011。 */
 export const maskMatchValue = (value: unknown): string => {
   const text = String(value ?? "").trim();
   if (!text) return "(空)";
@@ -101,7 +90,6 @@ export interface MatchRowsSnapshot {
   targetRows: IndexedRow[];
 }
 
-/** 供人工纠正后的写入服务复用同一套取行规则。 */
 export const loadMatchRows = async (input: MatchInputBase): Promise<MatchRowsSnapshot> => ({
   sourceRows: await loadSourceRows(input),
   targetRows: await loadTargetRows(input),
@@ -171,7 +159,6 @@ const conflictReasons = (
 ): string[] => {
   const reasons: string[] = [];
   for (const mapping of mappings ?? []) {
-    // 固定值和序号是用户显式指定的覆盖值，不参与“源值与目标值不一致”的冲突统计
     if (mapping.value != null || mapping.sequence) continue;
     const sourceIndex = columnIndex(mapping.sourceId ?? "", "src");
     const targetIndex = columnIndex(mapping.targetColId, "col");
@@ -183,7 +170,6 @@ const conflictReasons = (
     const targetText = String(targetValues[targetIndex] ?? "").trim();
     if (targetText !== "" && sourceText !== ""
       && normalizeMatchValue(sourceText) !== normalizeMatchValue(targetText)) {
-      // 带上目标列名，避免用户看到“值冲突”却不知道该看哪一列
       const label = (targetLabels[targetIndex] || mapping.targetName || mapping.targetColId)
         .replace(/:/g, " ")
         .trim();
@@ -262,7 +248,6 @@ export const previewStudentMatch = async (
     Number(input.targetHeaderEndRow),
   );
 
-  // 写入前体检：身份证/电话/性别等格式问题必须提前提示，不能等写入后才发现
   const sourceLabels = await loadHeaderLabels(
     input.sourcePath,
     (input.sourceSheetIndex ?? 1) - 1,
@@ -322,7 +307,6 @@ export const previewStudentMatch = async (
   }
 
   const count = (status: MatchRowResult["status"]) => rows.filter((row) => row.status === status).length;
-  // 所有受支持的转换步骤都已参与冲突核对，不再有“未检查映射”
   const uncheckedMappingCount = 0;
   const conflictCheckComplete = true;
   const summary: MatchSummary = {
@@ -353,10 +337,6 @@ export const previewStudentMatch = async (
   return { summary, rows, issues, warnings };
 };
 
-/**
- * 人工纠正页使用的完整结果：带原始值和表头。
- * 只允许本地 IPC 调用，禁止接入 Agent 工具结果。
- */
 export const previewStudentMatchDetail = async (
   input: MatchInputBase,
   keys: MatchKeyPlan[],
@@ -379,7 +359,6 @@ export const previewStudentMatchDetail = async (
     ),
   ]);
 
-  // 模板语义来自调用方传入的映射（首次由 Agent 提议、用户确认，之后来自模板档案）
   const effectiveMappings = mappings ?? [];
   const preview = await previewStudentMatch(input, keys, effectiveMappings);
 

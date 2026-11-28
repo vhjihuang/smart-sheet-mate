@@ -42,7 +42,6 @@ export const TaskListPage = ({
   const [deleteTarget, setDeleteTarget] = useState<TaskView | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
 
-  // Cmd/Ctrl+K 直接聚焦搜索框
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
@@ -202,7 +201,6 @@ export const TaskListPage = ({
               <tbody>
                 {filtered.map((task) => {
                   const meta = taskStatusMeta(task.status);
-                  // 失败或中断的任务，工作台入口应表达“接着做”而不是首次进入
                   const needsResume = task.status === "FAILED" || task.status === "INTERRUPTED";
                   return (
                     <tr key={task.id} className="border-t border-gray-100 hover:bg-gray-50">

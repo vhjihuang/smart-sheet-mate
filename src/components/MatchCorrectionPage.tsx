@@ -121,7 +121,6 @@ export const MatchCorrectionPage = ({
   const [notice, setNotice] = useState<string | null>(null);
   const [backups, setBackups] = useState<WorkingCopyBackup[]>([]);
   const [selectedBackup, setSelectedBackup] = useState("");
-  // 恢复备份前用统一确认弹窗，避免原生 confirm 打断页面风格
   const [restoreOpen, setRestoreOpen] = useState(false);
   const [restoreTarget, setRestoreTarget] = useState<string | null>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
@@ -129,7 +128,6 @@ export const MatchCorrectionPage = ({
   const [previewSnapshot, setPreviewSnapshot] = useState<SheetPreviewSnapshot | null>(null);
   const [previewMessage, setPreviewMessage] = useState<string | undefined>(undefined);
   const [previewError, setPreviewError] = useState<string | undefined>(undefined);
-  // 单格人工改值：只保存非空值，写入时优先于映射结果
   const [editingRow, setEditingRow] = useState<number | null>(null);
   const [overrideDraft, setOverrideDraft] = useState<Record<string, string>>({});
   const [overrideSaving, setOverrideSaving] = useState(false);
@@ -222,7 +220,6 @@ export const MatchCorrectionPage = ({
     };
   }, [open, taskId, effectiveRequest]);
 
-  // 对话里标记的人工改值直接落盘，页面需跟着刷新，避免应用时写入用户没看见的改动
   useEffect(() => {
     if (!open || !taskId) return;
     const api = window.electronAPI;
@@ -275,7 +272,6 @@ export const MatchCorrectionPage = ({
     }
   }, [taskId]);
 
-  /** 打开某行的人工改值编辑器：只带出已有的人工值，其余用当前目标值做占位提示 */
   const openOverrideEditor = (row: MatchRowDetail) => {
     const existing = resolutions[String(row.sourceRow)]?.cellOverrides ?? {};
     setOverrideDraft({ ...existing });
@@ -290,7 +286,6 @@ export const MatchCorrectionPage = ({
       ?? row.candidates[0]?.targetRow;
     const action: MatchResolutionAction = existing?.action
       ?? (row.status === "missing" ? "new" : row.status === "conflict" ? "keep_target" : "choose");
-    // 歧义行必须由用户明确选目标，不能默认落到第一个候选；没有候选时直接说明无解，避免误导
     if (
       row.status === "ambiguous"
       && existing?.targetRow == null
@@ -408,7 +403,6 @@ export const MatchCorrectionPage = ({
       if (result.resolutions) setResolutions(result.resolutions);
       setAppliedOnce(true);
       void loadBackups();
-      // 应用后按工作副本重新预览，让“未匹配/待处理”统计反映真实写入结果
       if (effectiveRequest) {
         const refreshed = (await window.electronAPI?.Student_PreviewMatchDetail?.({
           taskId,
@@ -416,7 +410,6 @@ export const MatchCorrectionPage = ({
         })) as MatchPreviewDetail | undefined;
         if (refreshed) setPreview(refreshed);
       }
-      // 已经打开过预览时，应用后立刻重取工作副本快照，避免再看到写入前的内容
       if (previewSnapshot) {
         const snapshotResult = (await window.electronAPI?.Student_PreviewWorkingCopy?.({ taskId })) as
           | { ok?: boolean; error?: string; snapshot?: SheetPreviewSnapshot; message?: string }

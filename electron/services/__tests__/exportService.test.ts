@@ -8,7 +8,7 @@ import { runTool } from "../../tools/excelTools";
 import { executeExport } from "../exportService";
 import type { ExportRequest } from "../../../shared/exportPlan";
 
-let tmp: string;
+let tempDirectory: string;
 let sourcePath: string;
 let templatePath: string;
 
@@ -38,9 +38,9 @@ const createRequest = async (): Promise<ExportRequest> => {
 };
 
 beforeEach(async () => {
-  tmp = await fs.mkdtemp(path.join(os.tmpdir(), "ssm-export-"));
-  sourcePath = path.join(tmp, "花名册.xlsx");
-  templatePath = path.join(tmp, "登记表.xlsx");
+  tempDirectory = await fs.mkdtemp(path.join(os.tmpdir(), "ssm-export-"));
+  sourcePath = path.join(tempDirectory, "花名册.xlsx");
+  templatePath = path.join(tempDirectory, "登记表.xlsx");
 
   const sourceBook = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(sourceBook, XLSX.utils.aoa_to_sheet([
@@ -71,13 +71,13 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
-  await fs.rm(tmp, { recursive: true, force: true });
+  await fs.rm(tempDirectory, { recursive: true, force: true });
 });
 
 describe("exportService", () => {
   it("按用户确认的请求写出保真结果", async () => {
     const request = await createRequest();
-    const outputPath = path.join(tmp, "结果.xlsx");
+    const outputPath = path.join(tempDirectory, "结果.xlsx");
 
     const result = await executeExport(request, outputPath);
     expect(result.ok).toBe(true);
@@ -93,12 +93,12 @@ describe("exportService", () => {
 
   it("从字节一致的工作副本导出时计划凭证仍然有效", async () => {
     const request = await createRequest();
-    const workingCopyPath = path.join(tmp, "working-copy.xlsx");
+    const workingCopyPath = path.join(tempDirectory, "working-copy.xlsx");
     await fs.copyFile(templatePath, workingCopyPath);
 
     const result = await executeExport(
       { ...request, templatePath: workingCopyPath },
-      path.join(tmp, "工作副本导出.xlsx"),
+      path.join(tempDirectory, "工作副本导出.xlsx"),
     );
     expect(result.ok).toBe(true);
   });
@@ -107,7 +107,7 @@ describe("exportService", () => {
     const request = await createRequest();
     const result = await executeExport(
       { ...request, planToken: "0".repeat(64) },
-      path.join(tmp, "伪造.xlsx"),
+      path.join(tempDirectory, "伪造.xlsx"),
     );
     expect(result.ok).toBe(false);
   });
@@ -126,7 +126,7 @@ describe("exportService", () => {
 
   it("拒绝与模板不一致的扩展名", async () => {
     const request = await createRequest();
-    const result = await executeExport(request, path.join(tmp, "结果.xls"));
+    const result = await executeExport(request, path.join(tempDirectory, "结果.xls"));
     expect(result.ok).toBe(false);
   });
 });

@@ -1,13 +1,3 @@
-/**
- * 读取源数据文件，输出结构化事实，供 Agent 判断表头行、列映射与派生数据。
- *
- * 只输出事实：Sheet、行原始文本（分页）、列字母、脱敏样例、表头候选、列形状。
- * 不认定表头、不推断字段含义——那些交给 Agent。
- *
- * 运行前需 `npm run electron:compile`。
- * 用法：node dist-electron/skills/excel-template-fill/scripts/inspect-source.js \
- *        --path <源文件> [--sheet 1] [--offset 0] [--limit 500]
- */
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import XLSX from 'xlsx';
@@ -43,7 +33,6 @@ const parseArgs = (argv: string[]): SourceArgs => {
 interface RowView {
   row: number;
   cells: string[];
-  /** 本地按国标解析出的身份证派生结果，Agent 直接使用，无需原号码 */
   derived: IdCardDerived[];
 }
 
@@ -65,7 +54,6 @@ const collectAllRows = (worksheet: XLSX.WorkSheet): RowView[] => {
   return rows;
 };
 
-/** 多列短文本横排的行，可能是表头；仅作候选 */
 const collectHeaderCandidates = (rows: RowView[]): number[] => rows
   .filter((item) => {
     const nonEmpty = item.cells.filter((text) => text !== '');
@@ -79,7 +67,6 @@ interface ColumnView {
   letter: string;
   label: string | null;
   samples: string[];
-  /** 列形状属于事实，不是字段类型结论 */
   shape: {
     maxLength: number;
     digitsOnly: boolean;

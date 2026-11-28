@@ -22,7 +22,6 @@ interface ConfirmDialogProps {
   onClose: () => void;
 }
 
-/** 统一确认弹窗，替代原生 confirm，支持说明长文本和危险操作样式 */
 export const ConfirmDialog = ({
   open,
   title,

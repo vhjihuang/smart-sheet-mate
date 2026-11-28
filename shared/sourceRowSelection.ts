@@ -30,14 +30,10 @@ export interface SourceHeaderCandidate {
 }
 
 export interface SourceStructureDetection {
-  /** 最终采用的表头起始行（1-based） */
   headerStartRow: number;
   headerEndRow: number;
-  /** 最终采用的数据起始行（1-based），已跳过空白、编号辅助行和汇总行 */
   dataStartRow: number;
-  /** 自动检测得到的表头行（1-based） */
   detectedHeaderStartRow: number;
-  /** 自动检测得到的数据起始行（1-based） */
   detectedDataStartRow: number;
   headerCandidates: SourceHeaderCandidate[];
   skippedRows: Array<{
@@ -88,7 +84,6 @@ const isEmptyRow = (row: readonly (string | null | undefined)[]): boolean => (
   rawValues(row).length === 0
 );
 
-/** 形如 1*、2* 的编号辅助行，或 1、2、3… 连续序号行，不是业务数据 */
 const looksLikeNumberingHelper = (row: readonly (string | null | undefined)[]): boolean => {
   const values = compactValues(rawValues(row) as string[]);
   if (values.length < 3) return false;
@@ -129,7 +124,6 @@ const scoreHeaderRow = (
   row: readonly (string | null | undefined)[],
   rowNumber: number,
 ): SourceHeaderCandidate => {
-  // 合并单元格在 SheetJS 中会展开成整行重复值，先去掉连续重复再评分
   const values = compactValues(rawValues(row) as string[]);
   const labelCount = values.filter(isLabelLike).length;
   const titlePenalty = values.length > 0 && values.length <= 2 ? 5 : 0;
@@ -170,7 +164,6 @@ const skipNonDataRows = (
   return { dataStartRow: rowNumber, skippedRows };
 };
 
-/** 自动识别源表结构：前 10 个非空行里选最像表头的一行，再跳过编号/汇总行找到数据起点 */
 export function detectSourceStructure(
   rows: readonly (readonly string[])[],
   options: SourceStructureOptions = {},
@@ -211,7 +204,6 @@ export function detectSourceStructure(
   };
 }
 
-/** 统计数据行数：排除空白、编号辅助行和汇总行 */
 export function countSourceDataRows(
   rows: readonly (readonly string[])[],
   dataStartRow: number,

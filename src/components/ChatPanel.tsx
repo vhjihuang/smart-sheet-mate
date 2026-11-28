@@ -22,7 +22,6 @@ import type {
   TaskMessageView,
 } from "@/types";
 
-/** 主进程推来的流式事件 */
 type ChatEvent =
   | { type: "text-delta"; text: string }
   | { type: "tool-call"; toolCallId: string; toolName: string; input: unknown }
@@ -78,7 +77,6 @@ const toMatchRequest = (raw: unknown): MatchWorkbenchRequest | null => {
   };
 };
 
-/** 工具结果可能是 { content: [{ type: "text", text: "JSON" }] }，统一取出其中的 JSON */
 const readToolPayload = (output: unknown): Record<string, unknown> | null => {
   if (!output || typeof output !== "object") return null;
   const content = (output as { content?: Array<{ type?: string; text?: string }> }).content;
@@ -95,7 +93,6 @@ const readToolPayload = (output: unknown): Record<string, unknown> | null => {
   return output as Record<string, unknown>;
 };
 
-/** 只显示文件名，完整路径放在 title 里 */
 const fileName = baseName;
 
 interface ToolSummary {
@@ -103,10 +100,6 @@ interface ToolSummary {
   failed: boolean;
 }
 
-/**
- * 把工具结果压成一句人话。
- * 只读界面展示用，缺失字段直接跳过，不猜内容。
- */
 const summarizeTool = (toolName: string, output: unknown): ToolSummary => {
   const payload = readToolPayload(output);
   if (!payload) return { text: "", failed: false };
@@ -193,7 +186,6 @@ const summarizeTool = (toolName: string, output: unknown): ToolSummary => {
   }
 };
 
-/** 历史消息里的 JSON 字段按原样还原，解析失败时退回字符串 */
 const parseStoredJson = (value: string | null): unknown => {
   if (!value) return undefined;
   try {
@@ -291,23 +283,19 @@ export function ChatPanel({
   const [busy, setBusy] = useState(false);
   const [config, setConfig] = useState<LlmConfigView | null>(null);
   const [draft, setDraft] = useState({ providerId: "deepseek", baseURL: "", model: "", apiKey: "" });
-  // 文件入口只负责选路径，判断与映射仍由 Agent 完成
   const [sourceFile, setSourceFile] = useState<string | null>(null);
   const [templateFile, setTemplateFile] = useState<string | null>(null);
   const [picking, setPicking] = useState<"source" | "template" | null>(null);
 
-  // 计划预览：inspect_export_plan 产出后即可查看；确认导出由界面发起
   const [plan, setPlan] = useState<ExportPlan | null>(null);
   const [exportRequest, setExportRequest] = useState<ExportRequest | null>(null);
   const [planOpen, setPlanOpen] = useState(false);
   const [planRestored, setPlanRestored] = useState(false);
   const [taskStatus, setTaskStatus] = useState<string | null>(null);
 
-  // 人工纠正页：保存 preview_student_match 的请求参数，页面打开时再取完整本地结果
   const [matchRequest, setMatchRequest] = useState<MatchWorkbenchRequest | null>(null);
   const [matchSummary, setMatchSummary] = useState<MatchSummary | null>(null);
 
-  // 工作台直接预览工作副本，不必进入纠正页
   const [currentTaskId, setCurrentTaskId] = useState<string | null>(initialTaskId);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [previewLoading, setPreviewLoading] = useState(false);
@@ -316,13 +304,9 @@ export function ChatPanel({
   const [previewSnapshot, setPreviewSnapshot] = useState<SheetPreviewSnapshot | null>(null);
 
   const sessionId = useRef(createId());
-  // 任务 ID 由主进程在首轮发送时创建，后续导出写回任务状态
   const taskIdRef = useRef<string | null>(null);
-  // 记录当前正在流式输出的助手气泡，避免每段增量都新建一条
   const streamIdRef = useRef<string | null>(null);
-  // 只有“打开已存在任务”才需要回填历史；运行中新建的任务已有实时消息
   const initialTaskAtMount = useRef<string | null>(initialTaskId);
-  // 消息区自动滚底：用户手动往上翻时不打扰
   const scrollRef = useRef<HTMLElement>(null);
   const stickToBottomRef = useRef(true);
   const [resetOpen, setResetOpen] = useState(false);
@@ -350,7 +334,6 @@ export function ChatPanel({
     if (!taskId) return;
     const task = (await window.electronAPI?.Task_Get?.({ taskId })) as { status?: string } | undefined;
     if (task?.status) setTaskStatus(task.status);
-    // 轮次结束后状态可能已变，通知外壳重取任务，否则左侧栏角标会停在旧状态
     onTaskChanged?.();
   }, [onTaskChanged]);
 
@@ -384,7 +367,6 @@ export function ChatPanel({
         if (cancelled || !Array.isArray(messages) || messages.length === 0) return;
         setItems((prev) => (prev.length > 0 ? prev : toHistoryItems(messages)));
 
-        // 从最后一次成功的工具结果恢复计划与匹配摘要，避免只能查看对话文本
         let latestPreviewAt = "";
         for (const message of messages) {
           if (message.role !== "tool" || !message.toolName) continue;
@@ -409,7 +391,6 @@ export function ChatPanel({
           }
         }
 
-        // 纠正页会按工作副本重新预览并写入匹配上下文；比历史工具结果更新时以它为准
         const context = (await window.electronAPI?.Task_GetMatchContext?.({
           taskId: initialTaskId,
         })) as MatchContext | null | undefined;
@@ -431,7 +412,6 @@ export function ChatPanel({
           }
         }
       } catch {
-        // 历史加载失败不影响继续对话
       }
     };
     void loadHistory();
@@ -485,7 +465,6 @@ export function ChatPanel({
             setPlan(nextPlan);
             setExportRequest(nextRequest?.planToken ? nextRequest : null);
             setPlanRestored(false);
-            // 计划被阻断时由 Agent 依据工具返回的 nextAction 自行改路，不再弹窗打断用户
             setPlanOpen(nextPlan.canExport);
           }
         }
@@ -500,7 +479,6 @@ export function ChatPanel({
       }
       case "error": {
         setItems((prev) => [...prev, { id: createId(), kind: "error", text: event.message }]);
-        // 主进程不保证 error 后一定补发 done，这里主动解除发送中状态
         setBusy(false);
         break;
       }
@@ -563,14 +541,12 @@ export function ChatPanel({
 
   const sendText = async (text: string, appendUser = true) => {
     if (!text || busy) return;
-    // 没配置 Key 就不要再发一轮必然失败的请求，直接引导去设置
     if (config && !config.hasApiKey) {
       showToast("error", "还没有配置模型 API Key，请先在「模型设置」里填写");
       setShowSettings(true);
       return;
     }
     const files = [sourceFile, templateFile].filter((value): value is string => Boolean(value));
-    // 路径随消息一起交给 Agent，避免它再向用户追问文件位置
     const fileContext = files.length > 0
       ? `【当前文件】\n源文件：${sourceFile ?? "未选择"}\n模板文件：${templateFile ?? "未选择"}\n\n`
       : "";
@@ -578,7 +554,6 @@ export function ChatPanel({
       setItems((prev) => [...prev, { id: createId(), kind: "user", text, files }]);
     }
     setBusy(true);
-    // 开始对话后收起模型设置，避免遮住对话区
     setShowSettings(false);
     streamIdRef.current = null;
     stickToBottomRef.current = true;
@@ -611,16 +586,13 @@ export function ChatPanel({
     await sendText(text);
   };
 
-  /** 停止本轮生成；主进程会中断流并在结束时补发 done */
   const handleStop = async () => {
     try {
       await window.electronAPI?.Chat_Cancel?.({ sessionId: sessionId.current });
     } catch {
-      // 取消失败时保持原状，等本轮自然结束
     }
   };
 
-  /** 失败重试：撤掉错误气泡，把最后一条用户消息重新发一次 */
   const handleRetry = async (errorId: string) => {
     const lastUser = [...items].reverse().find((item) => item.kind === "user");
     if (!lastUser || lastUser.kind !== "user" || busy) return;
@@ -841,7 +813,6 @@ export function ChatPanel({
             size="xs"
             onClick={() => onOpenMatch?.({
               ...matchRequest,
-              // 预演工具可能只传 keys；用计划里的映射补全，否则纠正页无法应用写入
               mappings: matchRequest.mappings?.length
                 ? matchRequest.mappings
                 : exportRequest?.mappings,

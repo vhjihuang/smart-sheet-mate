@@ -1,10 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { TaskManager } from '../tasks/TaskManager';
 
-/**
- * 对话历史记录器只消费流事件，不改变事件本身；
- * 记录失败不阻断对话，避免历史持久化影响主流程。
- */
 type HistoryEvent =
   | { type: 'text-delta'; text: string }
   | { type: 'tool-call'; toolCallId: string; toolName: string; input: unknown }
@@ -35,7 +31,6 @@ export const createChatHistoryRecorder = (
     assistantText = '';
   };
 
-  // provider 的 toolCallId 只保证单轮内唯一，加任务前缀避免跨轮冲突
   const toolMessageId = (toolCallId: string) => `${taskId}:${toolCallId}`;
 
   return {

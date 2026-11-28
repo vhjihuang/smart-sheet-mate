@@ -1,14 +1,3 @@
-/**
- * 把人工纠正结果写成工作副本。
- *
- * 规则：
- * - 只写 working-copy，目标原表只读；
- * - choose：只填空白单元格，已有值跳过并报告；
- * - confirm：允许覆盖已确认的冲突单元格；
- * - new：写进模板预留的空白行，不新增行列；
- * - keep_target / ignore：不写；
- * - 写入前备份，校验失败自动回滚。
- */
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
@@ -69,7 +58,6 @@ const markApplied = (
   };
 };
 
-/** 从已有学生行之后，找出连续带边框/样式的预留行最后一行。 */
 export const findLastReservedRow = async (
   filePath: string,
   sheetIndex: number,
@@ -147,9 +135,7 @@ export const applyMatchResolutions = async (
   const sourceByRow = new Map(sourceRows.map((row) => [row.rowNumber, row.values]));
   const targetByRow = new Map(targetRows.map((row) => [row.rowNumber, row.values]));
   const rules = buildExportRules(mappings);
-  // 身份证格式问题已在匹配预览阶段统一计算，写入沿用同一份提示
   const warnings = preview.warnings ?? [];
-  // 序号按目标数据区起点计算，新增行也能接着编号
   const dataStartRow = Number(input.targetDataStartRow);
   const nextResolutions: MatchResolutionMap = { ...resolutions };
 
@@ -179,8 +165,6 @@ export const applyMatchResolutions = async (
       return fail(response.Message || "无法计算新增行位置");
     }
     const plan = response.Plan;
-    // 目标表已经有学生行时，计划会把它们当成“已占用”；这里只借用安全边界，
-    // 新增行从最后一个已有学生行之后开始。
     const lastExistingRow = targetRows.length > 0
       ? Math.max(...targetRows.map((row) => row.rowNumber))
       : Number(input.targetDataStartRow) - 1;
@@ -217,7 +201,6 @@ export const applyMatchResolutions = async (
       if (extension !== ".xlsx" && extension !== ".xls") {
         return fail(`模板预留行不足：需要新增 ${pendingNewRows.length} 行，剩余 ${capacity} 行`);
       }
-      // 模板末尾允许追加，写入器会复制上一行样式
       allowAppendRows = true;
     }
     nextNewRow = lastExistingRow + 1;
@@ -231,7 +214,6 @@ export const applyMatchResolutions = async (
   let appendedRowCount = 0;
   let skippedCellCount = 0;
 
-  /** 人工改值优先：同列已有映射写入就替换，没有就补一条并放开覆盖限制 */
   const applyCellOverrides = (
     rowWrites: MinimalCellWrite[],
     targetRow: number,
@@ -261,8 +243,6 @@ export const applyMatchResolutions = async (
   for (const row of preview.rows) {
     const resolution = nextResolutions[String(row.sourceRow)];
     if (resolution?.action === "ignore" || resolution?.action === "keep_target") continue;
-    // 已写入过的行允许按最新映射重跑：空格继续补，固定值/序号照常覆盖；
-    // 只有“新增”行必须跳过，否则会重复追加
     const reapply = alreadyApplied(resolution);
 
     const sourceValues = sourceByRow.get(row.sourceRow);
@@ -311,13 +291,11 @@ export const applyMatchResolutions = async (
         continue;
       }
       if ((action === "confirm" || write.overwrite) && current) {
-        // 用户确认“使用源值更新”，或映射本身就是固定值/序号时，放开这些单元格
         allowOverwrite.add(`${columnName(write.column)}${targetRow}`);
       }
       writes.push(withForceText({ ...write, value }));
       added += 1;
     }
-    // 没有实际写入的行不标记“已应用”，否则之后调整映射再应用会被整批跳过
     if (added > 0) {
       updatedRowCount += 1;
       markApplied(nextResolutions, row.sourceRow);
@@ -383,7 +361,6 @@ export const applyMatchResolutions = async (
       throw new Error("目标原表在写入期间发生变化，已停止");
     }
 
-    // 日志必须先于真正替换工作副本落盘，崩溃后才知道回滚到哪个备份
     await writePendingWrite(workspace, {
       operationId,
       backupPath,

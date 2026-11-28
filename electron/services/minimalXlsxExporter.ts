@@ -15,7 +15,6 @@ export interface MinimalCellWrite {
   column: number;
   value: string;
   forceText: boolean;
-  /** 显式固定值/序号列：允许覆盖目标已有值 */
   overwrite?: boolean;
 }
 
@@ -74,9 +73,7 @@ interface ColumnStyle {
 interface WorksheetStyleContext {
   catalog: StyleCatalog;
   columnStyles: ColumnStyle[];
-  /** 同列最近一次出现的单元格 XML，供新建单元格继承样式 */
   lastCellByColumn: Map<number, string>;
-  /** 用户明确授权覆盖的地址，其余非空格仍然拒绝 */
   overwrite: Set<string>;
 }
 
@@ -359,10 +356,6 @@ const shouldWriteGeneralAsNumber = (value: string): boolean => {
   return trimmed.length <= 15 && Number.isFinite(Number(trimmed));
 };
 
-/**
- * 纯数字且长度 >= 11 的值按文本写入：手机号、学号、身份证号在 Excel / 微信预览里
- * 否则会显示为科学计数法或末位变 0。
- */
 const isLongDigitIdentifier = (value: string): boolean => /^\d{11,}$/.test(value.trim());
 
 export const decideWriteType = (
@@ -472,7 +465,6 @@ const cellHasContent = (cellXml: string): boolean => {
   return text !== "";
 };
 
-/** 从单元格地址取列号（1-based），如 A1 → 1、AB3 → 28 */
 const columnIndexOfAddress = (address: string): number => {
   const letters = address.replace(/[^A-Z]/gi, "").toUpperCase();
   let column = 0;
@@ -480,7 +472,6 @@ const columnIndexOfAddress = (address: string): number => {
   return column;
 };
 
-/** 按列顺序插入新单元格，保持行内单元格有序 */
 const insertCellXml = (rowXml: string, cellXml: string, column: number): string => {
   for (const match of rowXml.matchAll(/<c\b[^>]*?(?:\/>|>[\s\S]*?<\/c>)/g)) {
     const address = getAttribute(match[0], "r");
@@ -493,7 +484,6 @@ const insertCellXml = (rowXml: string, cellXml: string, column: number): string 
   return `${rowXml.slice(0, closeIndex)}${cellXml}${rowXml.slice(closeIndex)}`;
 };
 
-/** 追加行时只保留这些行属性，避免复制 uids 等可能冲突的属性 */
 const ROW_ATTRIBUTE_WHITELIST = ["ht", "customHeight", "s", "customFormat", "outlineLevel"];
 
 const rowPattern = (rowNumber: number): RegExp => (
@@ -577,7 +567,6 @@ const patchRow = (
       continue;
     }
 
-    // 该行存在但这一列没有单元格：新建，样式沿用同列上一行，其次列样式、行样式
     const inherited = context.lastCellByColumn.get(write.column);
     const inheritedStyle = inherited ? getAttribute(inherited, "s") : undefined;
     const columnStyle = context.columnStyles
@@ -627,7 +616,6 @@ const patchWorksheet = (
       foundRows.add(rowNumber);
       patchedRow = patchRow(rowXml, rowWrites, context);
     }
-    // 记录本行每列最后出现的单元格，供后续行新建时继承样式
     for (const cellXml of patchedRow.match(/<c\b[^>]*?(?:\/>|>[\s\S]*?<\/c>)/g) ?? []) {
       const address = getAttribute(cellXml, "r");
       if (address) context.lastCellByColumn.set(columnIndexOfAddress(address), cellXml);
@@ -696,7 +684,6 @@ const collectWriteTypeDecisions = (
     }
   }
 
-  // 新建单元格没有既有格式，沿用同列最近一次的格式；仍然没有则走默认判断
   const decided = new Set(decisions.map((decision) => decision.address));
   for (const write of writes) {
     const address = `${columnName(write.column)}${write.row}`;
@@ -904,7 +891,6 @@ const stripRows = (xml: string, rows: Set<number>): string => {
   ));
 };
 
-/** 追加行会改变 dimension 范围，比较时归一化 */
 const normalizeDimensionTag = (xml: string): string => (
   xml.replace(/<dimension\b[^>]*\/>/, "<dimension/>")
 );

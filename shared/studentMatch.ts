@@ -1,4 +1,3 @@
-/** 学生匹配的公共类型：AI 提出匹配键，程序做确定性计算与安全校验。 */
 import type { ExportMapping } from "./exportPlan";
 
 export type MatchFieldKind = "unique_id" | "name" | "class" | "other";
@@ -53,7 +52,6 @@ export interface MatchPreview {
   summary: MatchSummary;
   rows: MatchRowResult[];
   issues: MatchIssueCount[];
-  /** 不阻断流程但必须让人知道的问题，例如身份证不合规导致生日/年龄无法生成 */
   warnings?: string[];
 }
 
@@ -65,7 +63,6 @@ export interface MatchCellValue {
 export interface MatchCandidateDetail {
   targetRow: number;
   values: MatchCellValue[];
-  /** 按映射列 id（col-N）索引的目标值，供人工改值编辑器回显 */
   valuesByColId?: Record<string, string>;
 }
 
@@ -78,13 +75,11 @@ export interface MatchPreviewDetail extends Omit<MatchPreview, "rows"> {
   rows: MatchRowDetail[];
   sourceColumns: string[];
   targetColumns: string[];
-  /** 本次实际使用的映射：来自调用方或模板档案 */
   mappings?: ExportMapping[];
 }
 
 export type MatchResolutionAction = "confirm" | "choose" | "new" | "ignore" | "keep_target";
 
-/** 人工改的单元格值：key 为 col-<n>（目标列 0-based），写入时优先于映射结果 */
 export type MatchCellOverrides = Record<string, string>;
 
 export interface MatchResolution {
@@ -93,11 +88,8 @@ export interface MatchResolution {
   targetRow?: number;
   note?: string;
   updatedAt: string;
-  /** 人工指定优先写入的值；空字符串表示撤销该单元格的人工值 */
   cellOverrides?: MatchCellOverrides;
-  /** 已经写入工作副本的时间；同一条处理结果不会重复应用 */
   appliedAt?: string;
-  /** 标记为新学生时实际写入的目标行 */
   appliedTargetRow?: number;
 }
 
@@ -123,7 +115,6 @@ export interface MatchApplyResult {
   workingCopyPath?: string;
   message?: string;
   issues?: string[];
-  /** 需要人工关注但未阻断写入的问题，例如身份证格式不合法导致派生列为空 */
   warnings?: string[];
   resolutions?: MatchResolutionMap;
 }

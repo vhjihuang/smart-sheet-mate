@@ -1,13 +1,7 @@
-/**
- * 模板档案：一份模板只确认一次列语义，之后按指纹复用。
- *
- * 代码不再用表头正则猜列语义；档案记录用户确认过的列映射与跳过原因。
- */
 import type { ExportMapping } from "./exportPlan";
 
 export type TemplateColumnAction = "map" | "derive" | "skip";
 
-/** 指纹只看与列语义相关的部分，工作副本写入后仍能命中同一模板。 */
 export interface TemplateProfileFingerprint {
   sheetName: string;
   headerStartRow: number;
@@ -21,7 +15,6 @@ export interface TemplateProfileColumn {
   colIndex: number;
   targetName: string;
   action: TemplateColumnAction;
-  /** skip 列为空；map/derive 列可含多条，按顺序拼接 */
   mappings: ExportMapping[];
   skipReason?: string;
 }
@@ -35,7 +28,6 @@ export interface TemplateProfile {
   updatedAt: string;
 }
 
-/** 档案列还原成可直接用于计划与写入的映射。 */
 export const profileColumnsToMappings = (columns: TemplateProfileColumn[]): ExportMapping[] => columns
   .filter((column) => column.action !== "skip" && column.mappings.length > 0)
   .flatMap((column) => column.mappings);
@@ -49,10 +41,6 @@ const compactHeader = (text: string): string => String(text ?? "").replace(/[\s\
 
 const describesIdentity = (header: string): boolean => /身份证|证件号/.test(header);
 
-/**
- * 表头本身就能确定的列：序号、整列固定值（如「汉族」）、以及从身份证派生的列。
- * 只补档案里 action 为 skip 的列，不覆盖用户已确认的映射。
- */
 export const applyHeaderDerivations = (columns: TemplateProfileColumn[]): TemplateProfileColumn[] => {
   const identitySourceId = columns
     .filter((column) => describesIdentity(compactHeader(column.targetName)))
@@ -101,7 +89,6 @@ export const applyHeaderDerivations = (columns: TemplateProfileColumn[]): Templa
   });
 };
 
-/** 把表头可确定的列补进现有映射；已有 targetColId 的映射保持不变。 */
 export const mergeHeaderDerivations = (
   columns: TemplateProfileColumn[],
   mappings: ExportMapping[],

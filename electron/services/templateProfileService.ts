@@ -1,8 +1,3 @@
-/**
- * 模板档案读写：按指纹命中/失效，按用户确认过的映射生成档案。
- *
- * 只依赖文件系统与 xlsx，不依赖 electron，便于测试。
- */
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { createHash } from "node:crypto";
@@ -16,7 +11,6 @@ import type {
 
 export interface TemplateProfileLookup {
   templatePath: string;
-  /** 0-based */
   sheetIndex?: number;
   headerStartRow?: number;
   headerEndRow?: number;
@@ -32,7 +26,6 @@ const sha256 = (text: string): string => createHash("sha256").update(text).diges
 
 const normalizeCell = (value: unknown): string => (value == null ? "" : String(value)).trim();
 
-/** 与 excelTools 相同：把合并区左上角值铺满整个区域 */
 const fillMergedCells = (worksheet: XLSX.WorkSheet): void => {
   const merges = worksheet["!merges"] ?? [];
   for (const merge of merges) {
@@ -65,12 +58,10 @@ const targetColIndex = (targetColId: string): number => {
 export class TemplateProfileService {
   constructor(private readonly baseDir: string) {}
 
-  /** 读表头网格并计算指纹；表头行非法或 Sheet 不存在时抛错。 */
   async fingerprint(lookup: TemplateProfileLookup): Promise<TemplateProfileFingerprint> {
     return (await this.readHeaderGrid(lookup)).fingerprint;
   }
 
-  /** 指纹命中且结构合法才返回档案，否则 null。 */
   async find(lookup: TemplateProfileLookup): Promise<TemplateProfile | null> {
     try {
       const { fingerprint } = await this.readHeaderGrid(lookup);
@@ -80,7 +71,6 @@ export class TemplateProfileService {
     }
   }
 
-  /** 用本次确认的映射重建整份列档案（未映射列记为 skip）并落盘。 */
   async saveFromMappings(
     lookup: TemplateProfileLookup,
     mappings: ExportMapping[],

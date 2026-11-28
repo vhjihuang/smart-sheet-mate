@@ -1,9 +1,3 @@
-/**
- * 统一的引擎入口：所有 skill 脚本都从这里取 dist-electron 编译产物，
- * 避免每个脚本各写一份路径解析。
- *
- * 运行前需 `npm run electron:compile`。
- */
 import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import * as path from 'node:path';
@@ -17,7 +11,6 @@ export interface EngineInspection {
   formulaLocations?: string[];
 }
 
-/** 与引擎 MinimalCellWrite 对齐，行、列均为 1-based */
 export interface CellWrite {
   row: number;
   column: number;
@@ -66,10 +59,6 @@ export const findDistRoot = (): string => {
   throw new Error('找不到 dist-electron，请先运行 npm run electron:compile');
 };
 
-/**
- * 兜底：≥15 位纯数字默认按文本写入，避免身份证、学籍号等被转成科学计数法丢位。
- * 只补 forceText，不改值与列；计划里已显式声明的保持不变。
- */
 export const normalizeWrites = (writes: CellWrite[]): CellWrite[] => writes.map((write) => (
   !write.forceText && /^\d{15,}$/.test(write.value.trim())
     ? { ...write, forceText: true }
