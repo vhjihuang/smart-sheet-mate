@@ -191,6 +191,40 @@ describe("OOXML 原文件最小修改导出", () => {
     expect(await fs.readFile(repeatedOutputPath)).toEqual(await fs.readFile(outputPath));
   });
 
+  it("覆盖共享字符串单元格后必须擦除不再被引用的原值", async () => {
+    const sharedStringsTemplatePath = path.join(tempRoot, "shared-strings-template.xlsx");
+    const sharedStringsOutputPath = path.join(tempRoot, "shared-strings-output.xlsx");
+    const workbook = new ExcelJS.Workbook();
+    const worksheet = workbook.addWorksheet("数据填报");
+    worksheet.getCell("A1").value = "姓名";
+    worksheet.getCell("A2").value = "旧姓名";
+    worksheet.getCell("B2").value = "保留内容";
+    await workbook.xlsx.writeFile(sharedStringsTemplatePath, { useSharedStrings: true });
+
+    await exportMinimalXlsx(
+      sharedStringsTemplatePath,
+      sharedStringsOutputPath,
+      0,
+      [{ row: 2, column: 1, value: "新姓名", forceText: false }],
+      undefined,
+      ["A2"],
+    );
+
+    const [beforeSharedStrings, afterSharedStrings] = await Promise.all([
+      readEntry(sharedStringsTemplatePath, "xl/sharedStrings.xml"),
+      readEntry(sharedStringsOutputPath, "xl/sharedStrings.xml"),
+    ]);
+    expect(beforeSharedStrings).toContain("旧姓名");
+    expect(afterSharedStrings).not.toContain("旧姓名");
+    expect(afterSharedStrings).toContain("<si><t>姓名</t></si>");
+    expect(afterSharedStrings).toContain("<si><t>保留内容</t></si>");
+
+    const outputWorkbook = new ExcelJS.Workbook();
+    await outputWorkbook.xlsx.readFile(sharedStringsOutputPath);
+    expect(outputWorkbook.getWorksheet("数据填报")?.getCell("A2").value).toBe("新姓名");
+    expect(outputWorkbook.getWorksheet("数据填报")?.getCell("B2").value).toBe("保留内容");
+  });
+
   it("目标行未在模板中预留时拒绝新增行", async () => {
     await expect(exportMinimalXlsx(templatePath, outputPath, 0, [
       { row: 4, column: 1, value: "王五", forceText: false },

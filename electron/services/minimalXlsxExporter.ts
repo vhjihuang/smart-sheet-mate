@@ -9,6 +9,7 @@ import type {
 const WORKBOOK_PATH = "xl/workbook.xml";
 const WORKBOOK_RELS_PATH = "xl/_rels/workbook.xml.rels";
 const STYLES_PATH = "xl/styles.xml";
+const SHARED_STRINGS_PATH = "xl/sharedStrings.xml";
 
 export interface MinimalCellWrite {
   row: number;
@@ -895,6 +896,106 @@ const normalizeDimensionTag = (xml: string): string => (
   xml.replace(/<dimension\b[^>]*\/>/, "<dimension/>")
 );
 
+const listSharedStringEntries = (sharedStringsXml: string): string[] => (
+  sharedStringsXml.match(/<si\b[^>]*?(?:\/>|>[\s\S]*?<\/si>)/g) ?? []
+);
+
+const readSharedStringText = (entryXml: string): string => (
+  [...entryXml.matchAll(/<t\b[^>]*>([\s\S]*?)<\/t>/g)]
+    .map((match) => decodeXml(match[1].replace(/<[^>]+>/g, "")))
+    .join("")
+);
+
+const collectSharedStringIndexes = (worksheetXml: string): number[] | null => {
+  const indexes: number[] = [];
+  for (const cellXml of worksheetXml.match(/<c\b[^>]*?(?:\/>|>[\s\S]*?<\/c>)/g) ?? []) {
+    const openTag = cellXml.match(/^<c\b[^>]*\/?\s*>/)?.[0];
+    if (!openTag || getAttribute(openTag, "t") !== "s") continue;
+    const rawIndex = cellXml.match(/<v\b[^>]*>([\s\S]*?)<\/v>/)?.[1]?.trim();
+    const index = Number(rawIndex);
+    if (rawIndex === undefined || !Number.isInteger(index) || index < 0) return null;
+    indexes.push(index);
+  }
+  return indexes;
+};
+
+const scrubUnreferencedSharedStrings = async (
+  originalZip: JSZip,
+  outputZip: JSZip,
+  references: WorksheetReference[],
+): Promise<Set<number>> => {
+  const scrubbedIndexes = new Set<number>();
+  const sharedStringsEntry = outputZip.file(SHARED_STRINGS_PATH);
+  if (!sharedStringsEntry) return scrubbedIndexes;
+  const sharedStringsXml = await sharedStringsEntry.async("string");
+  const entries = listSharedStringEntries(sharedStringsXml);
+  if (entries.length === 0) return scrubbedIndexes;
+
+  const referencedBefore = new Set<number>();
+  const referencedAfter = new Set<number>();
+  for (const reference of references) {
+    const [beforeXml, afterXml] = await Promise.all([
+      readZipText(originalZip, reference.path),
+      readZipText(outputZip, reference.path),
+    ]);
+    const beforeIndexes = collectSharedStringIndexes(beforeXml);
+    const afterIndexes = collectSharedStringIndexes(afterXml);
+    if (!beforeIndexes || !afterIndexes) return scrubbedIndexes;
+    beforeIndexes.forEach((index) => referencedBefore.add(index));
+    afterIndexes.forEach((index) => referencedAfter.add(index));
+  }
+
+  const unreferencedIndexes = [...referencedBefore].filter((index) => !referencedAfter.has(index));
+  if (unreferencedIndexes.length === 0) return scrubbedIndexes;
+  if (unreferencedIndexes.some((index) => index >= entries.length)) return scrubbedIndexes;
+
+  const scrubbedEntries = entries.map((entryXml, index) => (
+    unreferencedIndexes.includes(index) ? "<si><t/></si>" : entryXml
+  ));
+  const scrubbedXml = sharedStringsXml.replace(
+    /<sst\b[^>]*?(?:\/>|>[\s\S]*?<\/sst>)/,
+    (block) => {
+      const openTag = block.match(/^<sst\b[^>]*?\/?\s*>/)?.[0];
+      if (!openTag) return block;
+      return `${openTag.replace(/\s*\/\s*>$/, ">")}${scrubbedEntries.join("")}</sst>`;
+    },
+  );
+  outputZip.file(SHARED_STRINGS_PATH, scrubbedXml, {
+    createFolders: false,
+    date: sharedStringsEntry.date,
+  });
+  unreferencedIndexes.forEach((index) => scrubbedIndexes.add(index));
+  return scrubbedIndexes;
+};
+
+const assertSharedStringsScrubbed = async (
+  originalZip: JSZip,
+  outputZip: JSZip,
+  scrubbedIndexes: Set<number>,
+): Promise<void> => {
+  if (scrubbedIndexes.size === 0) return;
+  const [beforeXml, afterXml] = await Promise.all([
+    readZipText(originalZip, SHARED_STRINGS_PATH),
+    readZipText(outputZip, SHARED_STRINGS_PATH),
+  ]);
+  const beforeEntries = listSharedStringEntries(beforeXml);
+  const afterEntries = listSharedStringEntries(afterXml);
+  if (beforeEntries.length !== afterEntries.length) {
+    throw new Error("导出后共享字符串表条目数量发生变化，已停止保存");
+  }
+  afterEntries.forEach((entryXml, index) => {
+    if (!scrubbedIndexes.has(index)) {
+      if (entryXml !== beforeEntries[index]) {
+        throw new Error(`导出后共享字符串第 ${index + 1} 项发生变化，已停止保存`);
+      }
+      return;
+    }
+    if (readSharedStringText(entryXml) !== "") {
+      throw new Error(`导出后共享字符串第 ${index + 1} 项仍保留原内容，已停止保存`);
+    }
+  });
+};
+
 const verifyPreservation = async (
   originalZip: JSZip,
   outputZip: JSZip,
@@ -902,6 +1003,7 @@ const verifyPreservation = async (
   beforeSnapshot: WorkbookSnapshot,
   targetAddresses: Set<string>,
   createdRows: Set<number> = new Set(),
+  scrubbedSharedStringIndexes: Set<number> = new Set(),
 ): Promise<void> => {
   const afterSnapshot = await createSnapshot(outputZip);
   assertEqualArrays(beforeSnapshot.entryNames, afterSnapshot.entryNames, "文件结构");
@@ -913,6 +1015,7 @@ const verifyPreservation = async (
 
   for (const entryName of beforeSnapshot.entryNames) {
     if (entryName === WORKBOOK_PATH || entryName === targetSheetPath) continue;
+    if (entryName === SHARED_STRINGS_PATH && scrubbedSharedStringIndexes.size > 0) continue;
     if (originalZip.files[entryName]?.dir) continue;
     const [before, after] = await Promise.all([
       originalZip.file(entryName)?.async("uint8array"),
@@ -953,6 +1056,7 @@ const verifyPreservation = async (
   if (comparableBefore !== comparableAfter) {
     throw new Error("导出后目标工作表发生了写入区域之外的变化，已停止保存");
   }
+  await assertSharedStringsScrubbed(originalZip, outputZip, scrubbedSharedStringIndexes);
 };
 
 export async function inspectMinimalXlsxTemplate(
@@ -1078,6 +1182,11 @@ export async function exportMinimalXlsx(
     createFolders: false,
     date: workbookDate,
   });
+  const scrubbedSharedStringIndexes = await scrubUnreferencedSharedStrings(
+    originalZip,
+    outputZip,
+    references,
+  );
 
   const outputBuffer = await outputZip.generateAsync({
     type: "nodebuffer",
@@ -1093,6 +1202,7 @@ export async function exportMinimalXlsx(
     beforeSnapshot,
     targetAddresses,
     createdRows,
+    scrubbedSharedStringIndexes,
   );
   await fs.promises.writeFile(outputPath, outputBuffer);
   const verifiedComponentCount = beforeSnapshot.entryNames.filter((entryName) => (
