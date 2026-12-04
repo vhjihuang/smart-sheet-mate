@@ -108,6 +108,8 @@ export interface ExportPlan {
   columnFormats: ExportPlanColumnFormat[];
   workbookSheetCount: number;
   preservedSheets: ExportPlanSheet[];
+  occupiedMappedCells: string[];
+  overwriteAuthorized: boolean;
   compatibility: TemplateCompatibilityReport;
   planToken: string;
   issues: ExportPlanIssue[];
@@ -145,6 +147,7 @@ export interface ExportRequest {
   templateDataStartRow: number;
   mappings: ExportMapping[];
   planToken: string;
+  overwriteAuthorized?: boolean;
   taskId?: string;
 }
 
@@ -157,6 +160,7 @@ export interface ExportResult {
   outputSha256?: string;
   templateSha256?: string;
   modifiedCellCount?: number;
+  overwrittenCells?: string[];
   verification?: ExportVerificationReport;
   summary?: string;
 }

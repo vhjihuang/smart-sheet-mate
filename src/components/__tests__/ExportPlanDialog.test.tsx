@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { ExportPlanDialog } from "@/components/ExportPlanDialog";
 import type { ExportPlan } from "@/types";
@@ -55,6 +55,8 @@ const blockedPlan: ExportPlan = {
     { name: "填表说明", state: "visible" },
     { name: "汇总校验", state: "hidden" },
   ],
+  occupiedMappedCells: ["A5"],
+  overwriteAuthorized: false,
   compatibility: {
     status: "blocked",
     summary: {
@@ -111,5 +113,27 @@ describe("ExportPlanDialog", () => {
     expect(screen.getByText("A4", { exact: false })).toBeInTheDocument();
     expect(screen.getAllByText("A5", { exact: false }).length).toBeGreaterThan(0);
     expect(screen.queryByRole("button", { name: "确认并导出" })).not.toBeInTheDocument();
+  });
+
+  it("阻断覆盖时必须先勾选确认才能授权覆盖", () => {
+    const onAuthorizeOverwrite = vi.fn();
+    render(
+      <ExportPlanDialog
+        open
+        plan={blockedPlan}
+        onOpenChange={vi.fn()}
+        onExport={vi.fn()}
+        onAuthorizeOverwrite={onAuthorizeOverwrite}
+      />,
+    );
+
+    const authorizeButton = screen.getByRole("button", { name: "授权覆盖并重新检查" });
+    expect(authorizeButton).toBeDisabled();
+
+    fireEvent.click(screen.getByRole("checkbox"));
+    expect(authorizeButton).toBeEnabled();
+
+    fireEvent.click(authorizeButton);
+    expect(onAuthorizeOverwrite).toHaveBeenCalledTimes(1);
   });
 });

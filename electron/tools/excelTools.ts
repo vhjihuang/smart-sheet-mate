@@ -424,7 +424,7 @@ const inspectPlan = async (args: PlanArgs): Promise<ToolResult> => {
       `源数据行：写入 ${plan.sourceDataRowCount} 行，跳过 ${plan.sourceSkippedRowCount} 行`,
     ],
     note: hasExistingData
-      ? "目标表数据区已有内容：整段计划不适用，不要建议清空模板、另存空白表或手动加行。请改用 inspect_match_keys / preview_student_match，由用户在「处理匹配」页应用写入。"
+      ? "目标表数据区已有内容：整段计划不适用，不要建议清空模板、另存空白表或手动加行。你不能自行授权覆盖。请改用 inspect_match_keys / preview_student_match，由用户在「处理匹配」页应用写入。用户也可以在计划确认对话框中明确授权覆盖。"
       : "计划未通过（canExport=false）时先调整参数重新检查；计划通过后由用户在界面确认导出，你不能直接写文件。",
   };
 };

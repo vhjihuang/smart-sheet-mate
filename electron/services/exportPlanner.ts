@@ -48,6 +48,7 @@ export interface ExportPayload {
   CurrentSheetIndex: number;
   TemplateSheetIndex: number;
   ConfirmedPlanToken?: string;
+  OverwriteAuthorized?: boolean;
   TransformRules: ExportTransformRule[];
 }
 
@@ -147,6 +148,7 @@ const tokenPayload = (payload: ExportPayload) => ({
   TemplateDataRowStart: payload.TemplateDataRowStart,
   CurrentSheetIndex: payload.CurrentSheetIndex,
   TemplateSheetIndex: payload.TemplateSheetIndex,
+  OverwriteAuthorized: payload.OverwriteAuthorized === true,
   TransformRules: payload.TransformRules,
 });
 
@@ -698,15 +700,34 @@ export async function inspectExportPlan(payload: ExportPayload): Promise<ExportP
         `${getColumnName(columnIndex)}${rowNumber}`
       )))
       .filter((address) => !existingTemplateCells.has(address));
+    const rowNumberOfAddress = (address: string): number => (
+      Number(address.match(/\d+$/)?.[0] ?? 0)
+    );
+    const existingTemplateRowNumbers = new Set([
+      ...existingTemplateRows,
+      ...[...existingTemplateCells].map(rowNumberOfAddress).filter((rowNumber) => rowNumber > 0),
+    ]);
     const missingRowNumbers = [...new Set(
-      missingReservedCells.map((address) => Number(address.match(/\d+$/)?.[0] ?? 0)),
+      missingReservedCells.map(rowNumberOfAddress),
     )].filter((rowNumber) => rowNumber > 0).sort((left, right) => left - right);
-    const lastExistingRow = existingTemplateRows.length > 0
-      ? Math.max(...existingTemplateRows)
+    const lastExistingRow = existingTemplateRowNumbers.size > 0
+      ? Math.max(...existingTemplateRowNumbers)
       : 0;
+    const missingCellsInExistingRows = missingReservedCells.filter((address) => (
+      existingTemplateRowNumbers.has(rowNumberOfAddress(address))
+    ));
+    const missingRowsWithoutRowRecord = missingRowNumbers.filter((rowNumber) => (
+      !existingTemplateRowNumbers.has(rowNumber)
+    ));
+    const blockedRowNumbers = missingRowsWithoutRowRecord.filter((rowNumber) => (
+      rowNumber <= lastExistingRow
+    ));
+    const appendableRowNumbers = missingRowsWithoutRowRecord.filter((rowNumber) => (
+      rowNumber > lastExistingRow
+    ));
     const canAppendRows = (templateExtension === ".xlsx" || templateExtension === ".xls")
-      && missingRowNumbers.length > 0
-      && missingRowNumbers.every((rowNumber) => rowNumber > lastExistingRow);
+      && appendableRowNumbers.length > 0
+      && blockedRowNumbers.length === 0;
     const safeCapacity = calculateSafeCapacity(
       writeStartRow,
       mappedColumnIndexes,
@@ -766,12 +787,21 @@ export async function inspectExportPlan(payload: ExportPayload): Promise<ExportP
     }
 
     if (occupiedMappedCells.length > 0) {
-      addIssue(issues, {
-        code: "TARGET_CELLS_NOT_EMPTY",
-        level: "error",
-        message: `预计写入区域有 ${occupiedMappedCells.length} 个目标单元格已有内容，继续将造成覆盖。`,
-        locations: occupiedMappedCells,
-      });
+      if (payload.OverwriteAuthorized === true) {
+        addIssue(issues, {
+          code: "TARGET_CELLS_OVERWRITE_AUTHORIZED",
+          level: "warning",
+          message: `你已授权覆盖 ${occupiedMappedCells.length} 个已有内容的目标单元格。导出文件中的这些单元格将写入新值，原模板文件不会被修改。`,
+          locations: occupiedMappedCells,
+        });
+      } else {
+        addIssue(issues, {
+          code: "TARGET_CELLS_NOT_EMPTY",
+          level: "error",
+          message: `预计写入区域有 ${occupiedMappedCells.length} 个目标单元格已有内容，继续将造成覆盖。`,
+          locations: occupiedMappedCells,
+        });
+      }
     }
 
     if (mergeConflicts.length > 0) {
@@ -783,12 +813,23 @@ export async function inspectExportPlan(payload: ExportPayload): Promise<ExportP
       });
     }
 
-    if (missingReservedCells.length > 0 && !canAppendRows) {
+    if (blockedRowNumbers.length > 0) {
       addIssue(issues, {
         code: "RESERVED_ROWS_INSUFFICIENT",
         level: "error",
-        message: `模板预留区域不足：${missingReservedCells.length} 个目标单元格未在原文件中预留。为避免样式变化，系统不会自动新增行或单元格。`,
-        locations: missingReservedCells,
+        message: `模板预留区域不足：第 ${blockedRowNumbers.join("、")} 行未在原文件中预留，且不在末尾，无法追加。为避免样式变化，系统不会自动新增行。`,
+        locations: missingReservedCells.filter((address) => (
+          blockedRowNumbers.includes(rowNumberOfAddress(address))
+        )),
+      });
+    }
+
+    if (missingCellsInExistingRows.length > 0) {
+      addIssue(issues, {
+        code: "MISSING_RESERVED_CELLS_IN_EXISTING_ROWS",
+        level: "warning",
+        message: `模板预留区域缺少 ${missingCellsInExistingRows.length} 个目标单元格。导出时将在已有行内新建这些单元格，并沿用同列样式。`,
+        locations: missingCellsInExistingRows,
       });
     }
 
@@ -796,8 +837,8 @@ export async function inspectExportPlan(payload: ExportPayload): Promise<ExportP
       addIssue(issues, {
         code: "APPEND_ROWS_WITH_CLONED_STYLE",
         level: "warning",
-        message: `模板末尾缺少 ${missingRowNumbers.length} 行。导出时将在第 ${lastExistingRow} 行之后追加，并复制该行样式。`,
-        locations: missingRowNumbers.map((rowNumber) => `第 ${rowNumber} 行`),
+        message: `模板末尾缺少 ${appendableRowNumbers.length} 行。导出时将在第 ${lastExistingRow} 行之后追加，并复制该行样式。`,
+        locations: appendableRowNumbers.map((rowNumber) => `第 ${rowNumber} 行`),
       });
     }
 
@@ -980,6 +1021,8 @@ export async function inspectExportPlan(payload: ExportPayload): Promise<ExportP
       columnFormats,
       workbookSheetCount,
       preservedSheets,
+      occupiedMappedCells,
+      overwriteAuthorized: payload.OverwriteAuthorized === true,
       compatibility: {
         status: issues.some((issue) => issue.level === "error")
           ? "blocked"

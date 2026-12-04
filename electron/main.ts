@@ -13,6 +13,8 @@ import {
 import { createChatHistoryRecorder } from './chat/chatHistory';
 import { describeLlmConfig, saveLlmConfig, type LlmConfig } from './chat/llmConfig';
 import { executeExport } from './services/exportService';
+import { inspectExportPlan } from './services/exportPlanner';
+import { buildExportPayload } from './services/exportRequest';
 import { WorkspaceService } from './services/workspaceService';
 import { inspectMatchKeys, previewStudentMatch, previewStudentMatchDetail } from './services/matchingService';
 import { applyMatchResolutions } from './services/matchWriteService';
@@ -716,6 +718,30 @@ ipcMain.handle('task:restoreWorkingCopy', async (
   return { ...result, resolutions: reset };
 });
 
+
+ipcMain.handle('excel:authorizeOverwrite', async (event, request: ExportRequest) => {
+  void event;
+  if (!request || typeof request.templatePath !== 'string' || request.templatePath === '') {
+    return { ok: false, error: '导出请求无效' };
+  }
+
+  const workspace = request.taskId ? await getWorkspaceService().read(request.taskId) : null;
+  const effectiveRequest: ExportRequest = {
+    ...request,
+    overwriteAuthorized: true,
+    templatePath: workspace ? workspace.workingCopyPath : request.templatePath,
+  };
+  const response = await inspectExportPlan(buildExportPayload(effectiveRequest));
+  if (response.Status !== 1 || !response.Plan) {
+    return { ok: false, error: response.Message || '填入计划检查失败' };
+  }
+
+  return {
+    ok: true,
+    plan: response.Plan,
+    exportRequest: { ...request, planToken: response.Plan.planToken, overwriteAuthorized: true },
+  };
+});
 
 ipcMain.handle('excel:export', async (event, request: ExportRequest) => {
   void event;

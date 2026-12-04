@@ -291,6 +291,7 @@ export function ChatPanel({
   const [exportRequest, setExportRequest] = useState<ExportRequest | null>(null);
   const [planOpen, setPlanOpen] = useState(false);
   const [planRestored, setPlanRestored] = useState(false);
+  const [authorizingOverwrite, setAuthorizingOverwrite] = useState(false);
   const [taskStatus, setTaskStatus] = useState<string | null>(null);
 
   const [matchRequest, setMatchRequest] = useState<MatchWorkbenchRequest | null>(null);
@@ -638,6 +639,32 @@ export function ChatPanel({
       showToast("error", `导出失败：${error instanceof Error ? error.message : String(error)}`);
     } finally {
       setBusy(false);
+    }
+  };
+
+  const handleAuthorizeOverwrite = async () => {
+    if (!exportRequest) {
+      showToast("error", "还没有可导出的计划，请先让 AI 生成计划");
+      return;
+    }
+    setAuthorizingOverwrite(true);
+    try {
+      const result = (await window.electronAPI?.Excel_AuthorizeOverwrite?.({
+        ...exportRequest,
+        taskId: taskIdRef.current ?? undefined,
+      })) as { ok?: boolean; error?: string; plan?: ExportPlan; exportRequest?: ExportRequest } | undefined;
+      if (!result?.ok || !result.plan || !result.exportRequest) {
+        showToast("error", result?.error ?? "授权覆盖失败");
+        return;
+      }
+      setPlan(result.plan);
+      setExportRequest(result.exportRequest);
+      setPlanRestored(false);
+      showToast("success", `已授权覆盖 ${result.plan.occupiedMappedCells.length} 个单元格`);
+    } catch (error) {
+      showToast("error", `授权覆盖失败：${error instanceof Error ? error.message : String(error)}`);
+    } finally {
+      setAuthorizingOverwrite(false);
     }
   };
 
@@ -1077,8 +1104,10 @@ export function ChatPanel({
         open={planOpen}
         plan={plan}
         confirmable={Boolean(exportRequest)}
+        authorizing={authorizingOverwrite}
         onOpenChange={handlePlanOpenChange}
         onExport={() => void handlePlanExport()}
+        onAuthorizeOverwrite={() => void handleAuthorizeOverwrite()}
       />
 
       <SheetPreviewDialog

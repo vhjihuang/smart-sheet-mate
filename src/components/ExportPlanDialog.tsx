@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { AlertTriangle, CheckCircle2, FileSpreadsheet, Layers3, ShieldAlert } from "lucide-react";
 import {
   Dialog,
@@ -14,8 +15,10 @@ interface ExportPlanDialogProps {
   open: boolean;
   plan: ExportPlan | null;
   confirmable?: boolean;
+  authorizing?: boolean;
   onOpenChange: (open: boolean) => void;
   onExport: () => void;
+  onAuthorizeOverwrite?: () => void;
 }
 
 const formatSheetState = (state: string) => {
@@ -77,13 +80,20 @@ export const ExportPlanDialog = ({
   open,
   plan,
   confirmable = false,
+  authorizing = false,
   onOpenChange,
   onExport,
+  onAuthorizeOverwrite,
 }: ExportPlanDialogProps) => {
+  const [acknowledgedPlanToken, setAcknowledgedPlanToken] = useState<string | null>(null);
   if (!plan) return null;
+  const overwriteAcknowledged = acknowledgedPlanToken === plan.planToken;
 
   const blockingIssues = plan.issues.filter((issue) => issue.level === "error");
   const warningIssues = plan.issues.filter((issue) => issue.level === "warning");
+  const requiresOverwriteAuthorization = plan.issues.some(
+    (issue) => issue.code === "TARGET_CELLS_NOT_EMPTY",
+  );
   const featureLabels = getFeatureLabels(plan.compatibility.summary);
   const compatibilityText = plan.compatibility.status === "blocked"
     ? "存在不可安全修改的结构"
@@ -291,6 +301,31 @@ export const ExportPlanDialog = ({
                     )}
                   </div>
                 ))}
+              </div>
+            )}
+
+            {requiresOverwriteAuthorization && onAuthorizeOverwrite && (
+              <div className="rounded-xl border border-warning/30 bg-warning-muted p-3">
+                <p className="text-xs leading-relaxed text-gray-800 font-medium">
+                  目标区域已有 {plan.occupiedMappedCells.length} 个单元格有内容。授权后，导出文件中的这些单元格将写入新值。原模板文件不会被修改。
+                </p>
+                <label className="mt-2 flex items-center gap-2 text-xs text-gray-700">
+                  <input
+                    type="checkbox"
+                    checked={overwriteAcknowledged}
+                    onChange={(event) => setAcknowledgedPlanToken(
+                      event.target.checked ? plan.planToken : null,
+                    )}
+                  />
+                  我确认覆盖这 {plan.occupiedMappedCells.length} 个单元格
+                </label>
+                <Button
+                  className="mt-2 h-8 rounded-lg text-xs font-medium"
+                  disabled={!overwriteAcknowledged || authorizing}
+                  onClick={onAuthorizeOverwrite}
+                >
+                  {authorizing ? "正在重新检查" : "授权覆盖并重新检查"}
+                </Button>
               </div>
             )}
 

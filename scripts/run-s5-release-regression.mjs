@@ -251,7 +251,7 @@ const createScenarios = async () => {
             rowCount: (partial
               ? expected.scenarios.partial.safeAppendCapacityForAllColumns
               : expected.scenarios.blank.safeCapacityForAllColumns) + 1,
-            expectedIssue: "RESERVED_ROWS_INSUFFICIENT",
+            expectedWarning: "MISSING_RESERVED_CELLS_IN_EXISTING_ROWS",
           },
         ],
       });
@@ -293,7 +293,7 @@ const createScenarios = async () => {
             rowCount: (partial
               ? expected.scenarios.partial.safeAppendCapacityForAllColumns
               : expected.scenarios.blank.safeCapacityForAllColumns) + 1,
-            expectedIssue: "RESERVED_ROWS_INSUFFICIENT",
+            expectedWarning: "MISSING_RESERVED_CELLS_IN_EXISTING_ROWS",
           },
         ],
       });
@@ -367,10 +367,26 @@ const checkNegativePlan = async (scenario, check, tempRoot) => {
     check.templateDataRowStart,
   ));
   assert(response.Status === 1 && response.Plan, `${check.name} 未生成可检查的计划`);
-  assert(response.Plan.canExport === false, `${check.name} 本应阻断但计划允许导出`);
   const issueCodes = response.Plan.issues
     .filter((issue) => issue.level === "error")
     .map((issue) => issue.code);
+  if (check.expectedWarning) {
+    assert(response.Plan.canExport === true, `${check.name} 本应允许导出但计划阻断`);
+    const warningCodes = response.Plan.issues
+      .filter((issue) => issue.level === "warning")
+      .map((issue) => issue.code);
+    assert(
+      warningCodes.includes(check.expectedWarning),
+      `${check.name} 缺少警告 ${check.expectedWarning}，实际为 ${warningCodes.join("、")}`,
+    );
+    return {
+      name: check.name,
+      status: "passed",
+      expectedWarning: check.expectedWarning,
+      actualWarningCodes: warningCodes,
+    };
+  }
+  assert(response.Plan.canExport === false, `${check.name} 本应阻断但计划允许导出`);
   assert(
     issueCodes.includes(check.expectedIssue),
     `${check.name} 缺少阻断 ${check.expectedIssue}，实际为 ${issueCodes.join("、")}`,
@@ -565,7 +581,9 @@ const renderMarkdown = (report) => {
     "| --- | --- | --- | --- | ---: | --- |",
   ];
   report.cases.forEach((item) => {
-    const blocked = item.negativeChecks?.map((check) => check.expectedIssue).join("、") || "-";
+    const blocked = item.negativeChecks
+      ?.map((check) => check.expectedIssue ?? `警告 ${check.expectedWarning}`)
+      .join("、") || "-";
     lines.push(`| ${[
       item.id,
       item.format,

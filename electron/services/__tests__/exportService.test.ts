@@ -6,6 +6,8 @@ import * as XLSX from "xlsx";
 import ExcelJS from "exceljs";
 import { runTool } from "../../tools/excelTools";
 import { executeExport } from "../exportService";
+import { inspectExportPlan } from "../exportPlanner";
+import { buildExportPayload } from "../exportRequest";
 import type { ExportRequest } from "../../../shared/exportPlan";
 
 let tempDirectory: string;
@@ -35,6 +37,24 @@ const createRequest = async (): Promise<ExportRequest> => {
   const plan = await runTool("inspect_export_plan", planArgs());
   expect(plan.ok).toBe(true);
   return plan.exportRequest as ExportRequest;
+};
+
+const createAuthorizedRequest = async (): Promise<ExportRequest> => {
+  const request = await createRequest();
+  const response = await inspectExportPlan(buildExportPayload({ ...request, overwriteAuthorized: true }));
+  expect(response.Status).toBe(1);
+  return { ...request, planToken: response.Plan?.planToken ?? "", overwriteAuthorized: true };
+};
+
+const fillTemplateDataRow = async (): Promise<void> => {
+  const templateBook = new ExcelJS.Workbook();
+  await templateBook.xlsx.readFile(templatePath);
+  const sheet = templateBook.getWorksheet("七年级登记");
+  if (!sheet) throw new Error("模板缺少目标工作表");
+  ["1", "旧姓名", "990000201201010099", "旧班级"].forEach((value, index) => {
+    sheet.getCell(4, index + 1).value = value;
+  });
+  await templateBook.xlsx.writeFile(templatePath);
 };
 
 beforeEach(async () => {
@@ -101,6 +121,36 @@ describe("exportService", () => {
       path.join(tempDirectory, "工作副本导出.xlsx"),
     );
     expect(result.ok).toBe(true);
+  });
+
+  it("目标区已有内容时默认拒绝导出", async () => {
+    await fillTemplateDataRow();
+    const request = await createRequest();
+
+    const result = await executeExport(request, path.join(tempDirectory, "默认.xlsx"));
+
+    expect(result.ok).toBe(false);
+    expect(result.issues).toEqual(expect.arrayContaining([
+      expect.objectContaining({ code: "TARGET_CELLS_NOT_EMPTY" }),
+    ]));
+  });
+
+  it("用户授权覆盖后导出并列出被覆盖单元格", async () => {
+    await fillTemplateDataRow();
+    const request = await createAuthorizedRequest();
+    const outputPath = path.join(tempDirectory, "授权覆盖.xlsx");
+
+    const result = await executeExport(request, outputPath);
+
+    expect(result.ok).toBe(true);
+    expect(result.overwrittenCells).toEqual(expect.arrayContaining(["A4", "B4", "C4", "D4"]));
+
+    const outputBook = XLSX.read(await fs.readFile(outputPath), { type: "buffer", raw: false });
+    const outputSheet = outputBook.Sheets[outputBook.SheetNames[0]];
+    const firstRow = [0, 1, 2, 3].map((column) => (
+      String(outputSheet[XLSX.utils.encode_cell({ r: 3, c: column })]?.v ?? "")
+    ));
+    expect(firstRow).toEqual(["1", "张三", "990000201201010011", "七(1)班"]);
   });
 
   it("计划失效后拒绝导出", async () => {

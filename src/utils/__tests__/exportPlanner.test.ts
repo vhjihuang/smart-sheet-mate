@@ -206,16 +206,20 @@ describe("导出填入计划", () => {
     try {
       const result = await inspectExportPlan(xlsPayloadFor(blankXlsTemplatePath, 0));
 
-      expect(result.Plan?.canExport).toBe(false);
+      expect(result.Plan?.canExport).toBe(true);
       expect(result.Plan?.writeEndRow).toBe(19);
       expect(result.Plan?.templateSafeCapacity).toBe(15);
       expect(result.Plan?.templateLastSafeRow).toBe(18);
       expect(result.Plan?.capacityLimitingColumns).toEqual(["A"]);
       expect(result.Plan?.issues).toEqual(expect.arrayContaining([
         expect.objectContaining({
-          code: "RESERVED_ROWS_INSUFFICIENT",
+          code: "MISSING_RESERVED_CELLS_IN_EXISTING_ROWS",
+          level: "warning",
           locations: expect.arrayContaining(["A19"]),
         }),
+      ]));
+      expect(result.Plan?.issues).not.toEqual(expect.arrayContaining([
+        expect.objectContaining({ code: "RESERVED_ROWS_INSUFFICIENT" }),
       ]));
     } finally {
       await writeSource();
@@ -237,14 +241,15 @@ describe("导出填入计划", () => {
     ]);
     try {
       const blocked = await inspectExportPlan(registrationPayloadFor(0));
-      expect(blocked.Plan?.canExport).toBe(false);
+      expect(blocked.Plan?.canExport).toBe(true);
       expect(blocked.Plan?.writeEndRow).toBe(21);
       expect(blocked.Plan?.templateSafeCapacity).toBe(15);
       expect(blocked.Plan?.templateLastSafeRow).toBe(20);
       expect(blocked.Plan?.capacityLimitingColumns).toEqual(["A"]);
       expect(blocked.Plan?.issues).toEqual(expect.arrayContaining([
         expect.objectContaining({
-          code: "RESERVED_ROWS_INSUFFICIENT",
+          code: "MISSING_RESERVED_CELLS_IN_EXISTING_ROWS",
+          level: "warning",
           locations: expect.arrayContaining(["A21"]),
         }),
       ]));
@@ -339,6 +344,79 @@ describe("导出填入计划", () => {
         code: "TARGET_CELLS_NOT_EMPTY",
         level: "error",
         locations: expect.arrayContaining(["A3"]),
+      }),
+    ]));
+  });
+
+  it("目标区域已有内容时默认阻断，用户授权后降级为警告并纳入计划指纹", async () => {
+    await writeTemplate((workbook) => {
+      workbook.worksheets[0].getCell("A3").value = "填表说明";
+    });
+
+    const blocked = await inspectExportPlan(payloadFor());
+    const authorized = await inspectExportPlan({ ...payloadFor(), OverwriteAuthorized: true });
+
+    expect(blocked.Plan?.canExport).toBe(false);
+    expect(blocked.Plan?.overwriteAuthorized).toBe(false);
+    expect(blocked.Plan?.occupiedMappedCells).toEqual(["A3"]);
+    expect(blocked.Plan?.issues).toEqual(expect.arrayContaining([
+      expect.objectContaining({ code: "TARGET_CELLS_NOT_EMPTY", level: "error" }),
+    ]));
+
+    expect(authorized.Plan?.canExport).toBe(true);
+    expect(authorized.Plan?.overwriteAuthorized).toBe(true);
+    expect(authorized.Plan?.occupiedMappedCells).toEqual(["A3"]);
+    expect(authorized.Plan?.issues).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        code: "TARGET_CELLS_OVERWRITE_AUTHORIZED",
+        level: "warning",
+        locations: ["A3"],
+      }),
+    ]));
+    expect(authorized.Plan?.planToken).not.toBe(blocked.Plan?.planToken);
+  });
+
+  it("行已存在但缺少目标单元格时应降级为警告", async () => {
+    const workbook = new ExcelJS.Workbook();
+    const worksheet = workbook.addWorksheet("数据填报");
+    worksheet.getCell("A1").value = "姓名";
+    worksheet.getCell("A2").numFmt = "@";
+    worksheet.getCell("B3").value = { formula: "1+1" };
+    workbook.addWorksheet("填表说明");
+    await workbook.xlsx.writeFile(templatePath);
+
+    const result = await inspectExportPlan(payloadFor());
+
+    expect(result.Plan?.canExport).toBe(true);
+    expect(result.Plan?.issues).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        code: "MISSING_RESERVED_CELLS_IN_EXISTING_ROWS",
+        level: "warning",
+        locations: ["A3"],
+      }),
+    ]));
+    expect(result.Plan?.issues).not.toEqual(expect.arrayContaining([
+      expect.objectContaining({ code: "RESERVED_ROWS_INSUFFICIENT" }),
+    ]));
+  });
+
+  it("缺少的行不在末尾时仍应阻断导出", async () => {
+    const workbook = new ExcelJS.Workbook();
+    const worksheet = workbook.addWorksheet("数据填报");
+    worksheet.getCell("A1").value = "姓名";
+    worksheet.getCell("A2").numFmt = "@";
+    worksheet.getCell("A5").value = "页脚";
+    workbook.addWorksheet("填表说明");
+    await workbook.xlsx.writeFile(templatePath);
+
+    const result = await inspectExportPlan(payloadFor());
+
+    expect(result.Plan?.canExport).toBe(false);
+    expect(result.Plan?.issues).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        code: "RESERVED_ROWS_INSUFFICIENT",
+        level: "error",
+        locations: ["A3"],
       }),
     ]));
   });

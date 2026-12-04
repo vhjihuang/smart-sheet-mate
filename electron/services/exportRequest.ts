@@ -27,6 +27,7 @@ export const buildExportPayload = (request: ExportPayloadInput): ExportPayload =
   CurrentSheetIndex: Number(request.sourceSheetIndex ?? 1) - 1,
   TemplateSheetIndex: Number(request.templateSheetIndex ?? 1) - 1,
   ConfirmedPlanToken: request.planToken,
+  OverwriteAuthorized: request.overwriteAuthorized === true,
   TransformRules: buildExportRules(request.mappings ?? []),
 });
 

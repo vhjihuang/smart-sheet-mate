@@ -12,6 +12,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
   Excel_Export: (params: IpcPayload) =>
     ipcRenderer.invoke('excel:export', params),
 
+  Excel_AuthorizeOverwrite: (params: IpcPayload) =>
+    ipcRenderer.invoke('excel:authorizeOverwrite', params),
+
   Chat_Config: () =>
     ipcRenderer.invoke('chat:config'),
 

@@ -75,6 +75,7 @@ export const executeExport = async (
   const writes = buildMinimalCellWrites(loaded.rows as string[][], validRules, plan.writeStartRow);
   const templateBuffer = await fs.readFile(TemplatePath);
   const allowAppendRows = plan.issues.some((issue) => issue.code === "APPEND_ROWS_WITH_CLONED_STYLE");
+  const allowOverwrite = plan.overwriteAuthorized ? plan.occupiedMappedCells : [];
 
   const verification = templateExtension === ".xlsx"
     ? await exportMinimalXlsx(
@@ -83,7 +84,7 @@ export const executeExport = async (
       payload.TemplateSheetIndex,
       writes,
       templateBuffer,
-      [],
+      allowOverwrite,
       allowAppendRows,
     )
     : await exportMinimalXls(
@@ -92,7 +93,7 @@ export const executeExport = async (
       payload.TemplateSheetIndex,
       writes,
       templateBuffer,
-      [],
+      allowOverwrite,
       allowAppendRows,
     );
 
@@ -103,7 +104,10 @@ export const executeExport = async (
     outputSha256: sha256(outputBuffer),
     templateSha256: sha256(templateBuffer),
     modifiedCellCount: verification.modifiedCellCount,
+    overwrittenCells: allowOverwrite,
     verification,
-    summary: `保真校验通过：写入 ${verification.modifiedCellCount} 个单元格，核对 ${verification.verifiedFormulaCount} 个公式、${verification.preservedSheetCount} 个其他工作表和 ${verification.verifiedComponentCount} 个模板组件`,
+    summary: `保真校验通过：写入 ${verification.modifiedCellCount} 个单元格${
+      allowOverwrite.length > 0 ? `，其中覆盖 ${allowOverwrite.length} 个已有单元格` : ""
+    }，核对 ${verification.verifiedFormulaCount} 个公式、${verification.preservedSheetCount} 个其他工作表和 ${verification.verifiedComponentCount} 个模板组件`,
   };
 };
