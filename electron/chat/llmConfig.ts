@@ -1,4 +1,4 @@
-import { app } from 'electron';
+import { app, safeStorage } from 'electron';
 import * as fs from 'fs';
 import * as path from 'path';
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
@@ -27,9 +27,32 @@ const CONFIG_FILE_NAME = 'llm.config.json';
 
 export const getConfigPath = () => path.join(app.getPath('userData'), CONFIG_FILE_NAME);
 
-const readConfigFile = (): Partial<LlmConfig> => {
+interface StoredLlmConfig extends Partial<LlmConfig> {
+  apiKeyEncrypted?: string;
+}
+
+const canEncryptSecrets = (): boolean => {
   try {
-    return JSON.parse(fs.readFileSync(getConfigPath(), 'utf8')) as Partial<LlmConfig>;
+    return Boolean(safeStorage?.isEncryptionAvailable?.());
+  } catch {
+    return false;
+  }
+};
+
+const decryptApiKey = (stored: StoredLlmConfig): string => {
+  if (stored.apiKeyEncrypted && canEncryptSecrets()) {
+    try {
+      return safeStorage.decryptString(Buffer.from(stored.apiKeyEncrypted, 'base64'));
+    } catch {
+      return '';
+    }
+  }
+  return stored.apiKey || '';
+};
+
+const readConfigFile = (): StoredLlmConfig => {
+  try {
+    return JSON.parse(fs.readFileSync(getConfigPath(), 'utf8')) as StoredLlmConfig;
   } catch {
     return {};
   }
@@ -43,7 +66,7 @@ export const loadLlmConfig = (): LlmConfig => {
     providerId: preset.id,
     baseURL: file.baseURL || process.env['SMART_SHEET_LLM_BASE_URL'] || preset.baseURL,
     model: file.model || process.env['SMART_SHEET_LLM_MODEL'] || preset.model,
-    apiKey: file.apiKey || process.env['SMART_SHEET_LLM_API_KEY'] || '',
+    apiKey: decryptApiKey(file) || process.env['SMART_SHEET_LLM_API_KEY'] || '',
   };
 };
 
@@ -51,7 +74,19 @@ export const saveLlmConfig = (patch: Partial<LlmConfig>): void => {
   const next: LlmConfig = { ...loadLlmConfig(), ...patch };
   const target = getConfigPath();
   fs.mkdirSync(path.dirname(target), { recursive: true });
-  fs.writeFileSync(target, JSON.stringify(next, null, 2), 'utf8');
+  const stored: StoredLlmConfig = {
+    providerId: next.providerId,
+    baseURL: next.baseURL,
+    model: next.model,
+  };
+  if (next.apiKey) {
+    if (canEncryptSecrets()) {
+      stored.apiKeyEncrypted = safeStorage.encryptString(next.apiKey).toString('base64');
+    } else {
+      stored.apiKey = next.apiKey;
+    }
+  }
+  fs.writeFileSync(target, JSON.stringify(stored, null, 2), { encoding: 'utf8', mode: 0o600 });
 };
 
 export const describeLlmConfig = () => {

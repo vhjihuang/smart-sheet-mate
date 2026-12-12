@@ -141,6 +141,7 @@ const guardedRunTurn = async (
   emit: Emit,
   hooks: ChatRuntimeHooks | undefined,
   controller: AbortController,
+  userMessage: ModelMessage,
 ): Promise<void> => {
   let cancelled = false;
   try {
@@ -149,10 +150,12 @@ const guardedRunTurn = async (
     cancelled = controller.signal.aborted;
     if (!cancelled) emit({ type: 'error', message: friendlyChatError(error) });
   } finally {
-    activeTurns.delete(sessionId);
+    if (activeTurns.get(sessionId) === controller) {
+      activeTurns.delete(sessionId);
+    }
     if (cancelled) {
       const last = session.messages[session.messages.length - 1];
-      if (last?.role === 'user') session.messages.pop();
+      if (last === userMessage) session.messages.pop();
     }
     emit({ type: 'done' });
   }
@@ -194,6 +197,11 @@ export const sendChatMessage = async (
   hooks?: ChatRuntimeHooks,
   seed?: ChatSeedMessage[],
 ): Promise<void> => {
+  if (activeTurns.has(sessionId)) {
+    emit({ type: 'error', message: '上一轮对话尚未结束，请等待完成或先点击停止' });
+    emit({ type: 'done' });
+    return;
+  }
   const session = getSession(sessionId);
   if (session.messages.length === 0 && seed && seed.length > 0) {
     const history: ModelMessage[] = seed.map((item) => (
@@ -203,10 +211,11 @@ export const sendChatMessage = async (
     ));
     session.messages.push(...history);
   }
-  session.messages.push({ role: 'user', content: text });
+  const userMessage: ModelMessage = { role: 'user', content: text };
+  session.messages.push(userMessage);
   const controller = new AbortController();
   activeTurns.set(sessionId, controller);
-  await guardedRunTurn(sessionId, session, emit, hooks, controller);
+  await guardedRunTurn(sessionId, session, emit, hooks, controller, userMessage);
 };
 
 export const cancelChatSession = (sessionId: string): boolean => {

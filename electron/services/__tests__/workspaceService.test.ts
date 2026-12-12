@@ -94,4 +94,10 @@ describe("WorkspaceService", () => {
     const resolutions = await service.readMatchResolutions("task-1");
     expect(resolutions["2"]).toMatchObject({ action: "choose", targetRow: 4 });
   });
+
+  it("拒绝包含路径穿越字符的任务标识", async () => {
+    await expect(service.ensure("../escape", sourcePath, targetPath)).rejects.toThrow("无效的任务标识");
+    await expect(service.remove("../escape")).rejects.toThrow("无效的任务标识");
+    await expect(service.read("../escape")).resolves.toBeNull();
+  });
 });

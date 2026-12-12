@@ -25,11 +25,25 @@ const exists = async (filePath: string): Promise<boolean> => {
 
 const extensionOf = (filePath: string): string => path.extname(filePath).toLowerCase() || ".xlsx";
 
+const SAFE_TASK_ID_PATTERN = /^[A-Za-z0-9._-]+$/;
+
+const resolveTaskDirectory = (baseDir: string, taskId: string): string => {
+  if (!taskId || taskId === "." || taskId === ".." || !SAFE_TASK_ID_PATTERN.test(taskId)) {
+    throw new Error(`无效的任务标识：${taskId}`);
+  }
+  const resolvedBase = path.resolve(baseDir);
+  const resolvedTarget = path.resolve(resolvedBase, taskId);
+  if (!resolvedTarget.startsWith(`${resolvedBase}${path.sep}`)) {
+    throw new Error(`任务工作区路径越界：${taskId}`);
+  }
+  return resolvedTarget;
+};
+
 export class WorkspaceService {
   constructor(private readonly baseDir: string) {}
 
   async ensure(taskId: string, sourcePath: string, targetPath: string): Promise<WorkspaceInfo> {
-    const dir = path.join(this.baseDir, taskId);
+    const dir = resolveTaskDirectory(this.baseDir, taskId);
     await fs.mkdir(dir, { recursive: true });
     const existing = await this.read(taskId);
     const timestamp = new Date().toISOString();
@@ -72,7 +86,8 @@ export class WorkspaceService {
 
   async read(taskId: string): Promise<WorkspaceInfo | null> {
     try {
-      const raw = await fs.readFile(path.join(this.baseDir, taskId, "task.json"), "utf8");
+      const dir = resolveTaskDirectory(this.baseDir, taskId);
+      const raw = await fs.readFile(path.join(dir, "task.json"), "utf8");
       return JSON.parse(raw) as WorkspaceInfo;
     } catch {
       return null;
@@ -80,7 +95,8 @@ export class WorkspaceService {
   }
 
   async remove(taskId: string): Promise<void> {
-    await fs.rm(path.join(this.baseDir, taskId), { recursive: true, force: true });
+    const dir = resolveTaskDirectory(this.baseDir, taskId);
+    await fs.rm(dir, { recursive: true, force: true });
   }
 
   async listTaskIds(): Promise<string[]> {
@@ -93,7 +109,8 @@ export class WorkspaceService {
   }
 
   async writeMatchPreview(taskId: string, data: unknown): Promise<string> {
-    const filePath = path.join(this.baseDir, taskId, "match-preview.json");
+    const dir = resolveTaskDirectory(this.baseDir, taskId);
+    const filePath = path.join(dir, "match-preview.json");
     await fs.mkdir(path.dirname(filePath), { recursive: true });
     await fs.writeFile(filePath, `${JSON.stringify(data, null, 2)}\n`, "utf8");
     return filePath;
@@ -101,7 +118,8 @@ export class WorkspaceService {
 
   async readMatchPreview<T>(taskId: string): Promise<T | null> {
     try {
-      const raw = await fs.readFile(path.join(this.baseDir, taskId, "match-preview.json"), "utf8");
+      const dir = resolveTaskDirectory(this.baseDir, taskId);
+      const raw = await fs.readFile(path.join(dir, "match-preview.json"), "utf8");
       return JSON.parse(raw) as T;
     } catch {
       return null;
@@ -110,7 +128,8 @@ export class WorkspaceService {
 
   async readMatchResolutions(taskId: string): Promise<MatchResolutionMap> {
     try {
-      const raw = await fs.readFile(path.join(this.baseDir, taskId, "match-resolutions.json"), "utf8");
+      const dir = resolveTaskDirectory(this.baseDir, taskId);
+      const raw = await fs.readFile(path.join(dir, "match-resolutions.json"), "utf8");
       return JSON.parse(raw) as MatchResolutionMap;
     } catch {
       return {};
@@ -118,14 +137,16 @@ export class WorkspaceService {
   }
 
   async writeMatchResolutions(taskId: string, resolutions: MatchResolutionMap): Promise<string> {
-    const filePath = path.join(this.baseDir, taskId, "match-resolutions.json");
+    const dir = resolveTaskDirectory(this.baseDir, taskId);
+    const filePath = path.join(dir, "match-resolutions.json");
     await fs.mkdir(path.dirname(filePath), { recursive: true });
     await fs.writeFile(filePath, `${JSON.stringify(resolutions, null, 2)}\n`, "utf8");
     return filePath;
   }
 
   async writeMatchContext(taskId: string, context: MatchContext): Promise<string> {
-    const filePath = path.join(this.baseDir, taskId, "match-context.json");
+    const dir = resolveTaskDirectory(this.baseDir, taskId);
+    const filePath = path.join(dir, "match-context.json");
     await fs.mkdir(path.dirname(filePath), { recursive: true });
     await fs.writeFile(filePath, `${JSON.stringify(context, null, 2)}\n`, "utf8");
     return filePath;
@@ -133,7 +154,8 @@ export class WorkspaceService {
 
   async readMatchContext(taskId: string): Promise<MatchContext | null> {
     try {
-      const raw = await fs.readFile(path.join(this.baseDir, taskId, "match-context.json"), "utf8");
+      const dir = resolveTaskDirectory(this.baseDir, taskId);
+      const raw = await fs.readFile(path.join(dir, "match-context.json"), "utf8");
       return JSON.parse(raw) as MatchContext;
     } catch {
       return null;

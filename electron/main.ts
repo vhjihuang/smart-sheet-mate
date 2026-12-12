@@ -22,7 +22,12 @@ import { configureMatchCellEditHandler, configureTemplateProfileService } from '
 import type { MatchCellEditInput, MatchCellEditSuggestResult } from './tools/excelTools';
 import { getTemplateProfileService } from './services/templateProfileStore';
 import type { TemplateProfileLookup } from './services/templateProfileService';
-import { applyHeaderDerivations, mergeHeaderDerivations, profileColumnsToMappings } from '../shared/templateProfile';
+import {
+  applyHeaderDerivations,
+  mergeHeaderDerivations,
+  profileColumnsToMappings,
+  resolveProfileColumnsForSource,
+} from '../shared/templateProfile';
 import { previewWorkingCopyWithResolutions } from './services/sheetPreviewService';
 import {
   exportWorkingCopy,
@@ -77,7 +82,7 @@ function createWindow() {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: false,
+      sandbox: true,
     },
     autoHideMenuBar: true,
   });
@@ -117,8 +122,8 @@ ipcMain.handle('excel:loadTemplate', async () => {
 });
 
 
-const pushChatEvent = (event: ChatEvent) => {
-  mainWindow?.webContents.send('chat:event', event);
+const pushChatEvent = (sessionId: string, event: ChatEvent) => {
+  mainWindow?.webContents.send('chat:event', { ...event, sessionId });
 };
 
 ipcMain.handle('chat:config', async (event) => {
@@ -155,13 +160,32 @@ const templateProfileLookup = (templatePath: string, rows: {
   dataStartRow: Number(rows.targetDataStartRow),
 });
 
+const sourceProfileLookup = (rows: {
+  sourcePath: string;
+  sourceSheetIndex?: number;
+  sourceHeaderStartRow: number;
+  sourceHeaderEndRow: number;
+  sourceDataStartRow?: number;
+}): TemplateProfileLookup => ({
+  templatePath: rows.sourcePath,
+  sheetIndex: Number(rows.sourceSheetIndex ?? 1) - 1,
+  headerStartRow: Number(rows.sourceHeaderStartRow),
+  headerEndRow: Number(rows.sourceHeaderEndRow),
+  dataStartRow: Number(rows.sourceDataStartRow ?? Number(rows.sourceHeaderEndRow) + 1),
+});
+
 const rememberTemplateProfile = async (
   lookup: TemplateProfileLookup,
   mappings: ExportRequest['mappings'],
+  sourceLookup?: TemplateProfileLookup,
 ): Promise<void> => {
   if (!Array.isArray(mappings) || mappings.length === 0) return;
   try {
-    await getTemplateProfileService().saveFromMappings(lookup, mappings);
+    const service = getTemplateProfileService();
+    const sourceHeaders = sourceLookup
+      ? await service.readHeaderLabels(sourceLookup).catch(() => undefined)
+      : undefined;
+    await service.saveFromMappings(lookup, mappings, sourceHeaders);
   } catch (error) {
     console.warn('[template-profile] 保存模板档案失败', error);
   }
@@ -173,13 +197,21 @@ const withHeaderDerivations = async (
   templatePath: string,
 ): Promise<ExportMapping[]> => {
   try {
-    const profile = await getTemplateProfileService().find(
+    const service = getTemplateProfileService();
+    const profile = await service.find(
       templateProfileLookup(templatePath, input),
     );
     if (!profile) return mappings;
-    return mappings.length === 0
-      ? profileColumnsToMappings(applyHeaderDerivations(profile.columns))
-      : mergeHeaderDerivations(profile.columns, mappings);
+    if (mappings.length > 0) {
+      return mergeHeaderDerivations(profile.columns, mappings);
+    }
+    const sourceHeaders = await service
+      .readHeaderLabels(sourceProfileLookup(input))
+      .catch(() => null);
+    const resolvedColumns = sourceHeaders
+      ? resolveProfileColumnsForSource(profile.columns, sourceHeaders)
+      : profile.columns;
+    return profileColumnsToMappings(applyHeaderDerivations(resolvedColumns));
   } catch {
     return mappings;
   }
@@ -365,7 +397,7 @@ ipcMain.handle('chat:send', async (event, params: {
         }
       }
     }
-    pushChatEvent(chatEvent);
+    pushChatEvent(params.sessionId, chatEvent);
   };
 
   void sendChatMessage(params.sessionId, params.text, emit, createTaskHooks(task.id, workingCopyPath), seed);
@@ -417,14 +449,30 @@ ipcMain.handle('task:workspace', async (event, params: { taskId: string }) => {
   return getWorkspaceService().read(params.taskId);
 });
 
+const isAllowedSpreadsheetOutput = (filePath: string): boolean => {
+  const extension = path.extname(filePath).toLowerCase();
+  if (extension !== '.xls' && extension !== '.xlsx') return false;
+  const resolved = path.resolve(filePath);
+  const workspacesRoot = path.resolve(app.getPath('userData'), 'workspaces');
+  if (resolved.startsWith(`${workspacesRoot}${path.sep}`)) return true;
+  const tasks = getTaskManager().listTasks(500);
+  return tasks.some((task) => [task.outputPath, task.targetPath, task.sourcePath]
+    .filter((candidate): candidate is string => Boolean(candidate))
+    .some((candidate) => path.resolve(candidate) === resolved));
+};
+
 ipcMain.handle('task:openOutput', async (event, params: { filePath: string; reveal?: boolean }) => {
   void event;
   if (!params?.filePath) return { ok: false, error: '文件路径为空' };
+  if (!isAllowedSpreadsheetOutput(params.filePath)) {
+    return { ok: false, error: '仅允许打开已登记的 Excel 表格文件' };
+  }
+  const resolvedPath = path.resolve(params.filePath);
   if (params.reveal) {
-    shell.showItemInFolder(params.filePath);
+    shell.showItemInFolder(resolvedPath);
     return { ok: true };
   }
-  const message = await shell.openPath(params.filePath);
+  const message = await shell.openPath(resolvedPath);
   return message ? { ok: false, error: message } : { ok: true };
 });
 
@@ -591,6 +639,7 @@ ipcMain.handle('student:applyResolutions', async (
     await rememberTemplateProfile(
       templateProfileLookup(workspace.targetPath, context.input),
       enrichedContext.mappings ?? [],
+      sourceProfileLookup(context.input),
     );
   }
   getTaskManager().recordAudit(
@@ -669,6 +718,7 @@ ipcMain.handle('task:exportWorkingCopy', async (
       await rememberTemplateProfile(
         templateProfileLookup(workspace.targetPath, context.input),
         context.mappings ?? [],
+        sourceProfileLookup(context.input),
       );
     }
   } else {
@@ -797,6 +847,7 @@ ipcMain.handle('excel:export', async (event, request: ExportRequest) => {
         dataStartRow: Number(request.templateDataStartRow),
       },
       request.mappings,
+      sourceProfileLookup(request),
     );
   }
   if (taskId) {

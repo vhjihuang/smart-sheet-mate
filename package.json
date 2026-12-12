@@ -12,8 +12,8 @@
   "scripts": {
     "dev": "vite",
     "dev:electron": "concurrently \"vite\" \"wait-on http://localhost:5173 && npm run electron:compile && electron .\"",
-    "build": "tsc -d && vite build",
-    "build:electron": "vite build && npm run electron:compile && electron-builder",
+    "build": "tsc -p tsconfig.app.json --noEmit && tsc -p tsconfig.node.json --noEmit && vite build",
+    "build:electron": "tsc -p tsconfig.app.json --noEmit && tsc -p tsconfig.node.json --noEmit && vite build && npm run electron:compile && electron-builder",
     "electron:compile": "tsc -p electron/tsconfig.json && node scripts/copy-runtime-assets.mjs && node -e \"require('fs').writeFileSync('dist-electron/package.json', '{\\\"type\\\":\\\"commonjs\\\"}')\"",
     "lint": "eslint .",
     "preview": "vite preview",
