@@ -1,33 +1,29 @@
-# Smart Sheet Mate (智能表格助手)
+# Smart Sheet Mate（智能表格助手）
 
-一款面向基层教师和办公人员的本地化 Excel 数据映射与转换工具。
-通过直观的可视化连线与拖拽操作，帮助用户快速将杂乱的源 Excel 数据，清洗、转换并填入标准模板中。
+面向基层教师和办公人员的桌面端 Excel 模板映射、学生数据匹配与保真导出工具。
 
 ## 架构说明
 
-本项目基于 **Electron + React (Vite) + TypeScript** 构建，完全抛弃了后端的依赖，实现轻量化、跨平台的桌面端部署：
+本项目基于 **Electron + React 19 (Vite) + TypeScript + SQLite (`node:sqlite`)** 构建，采用对话驱动与本地计算分离架构：
 
-- **渲染层 (前端)**: React 19 + Tailwind CSS + dnd-kit (拖拽库)
-- **主进程 (后端)**: Electron + Node.js
-- **Excel 处理**: SheetJS (`xlsx`) 用于源文件读取，ExcelJS/JSZip 用于 `.xlsx` 结构检查与 OOXML 最小修改；公式为空的 BIFF8 `.xls` 走 OLE2/BIFF 原格式最小写入。
-- **打包分发**: Electron-builder (支持 Windows NSIS)
+- **渲染层（前端）**：React 19 + Base UI + Tailwind CSS v4，提供对话工作台、匹配纠偏页、计划确认对话框、工作副本预览与任务列表。
+- **主进程（本地服务）**：Electron + Node.js，负责文件读取、学生匹配计算、任务状态机与 SQLite 审计日志、工作副本隔离备份与崩溃恢复。
+- **大模型交互**：基于 Vercel AI SDK 与 `@ai-sdk/openai-compatible` 接入用户配置的 OpenAI 兼容模型（默认预设含 DeepSeek、OpenAI 及自定义接口）。Agent 仅调用只读工具分析结构与生成计划，没有直接写文件或导出权限。
+- **保真导出引擎**：
+  - `.xlsx`：通过 OOXML 局部文本补丁写入目标单元格，保留原工作簿样式、公式、合并、数据验证、条件格式及其他工作表。
+  - `.xls`：对不含公式的 BIFF8 工作簿执行原格式二进制最小写入，保持扩展名与容器不变。
 
-## 核心特性
+## 数据隐私与边界
 
-- **数据隐私安全**: 所有操作均在本地离线完成，无任何云端上传，保护学生与教职工隐私数据。
-- **表头辅助识别**: 提供表头范围建议，并允许用户在同一页面手工确认或修正；支持预览合并单元格。源文件选择后自动加载，确认两边表头后自动预填明确字段。
-- **内置转换流水线**:
-  - `TRIM` 去空格
-  - `UPPER` / `LOWER` 大小写转换
-  - `CROP` 智能截取
-  - `REPLACE` 文本替换
-  - `PREFIX` / `SUFFIX` 前后缀拼接
-  - `SCORE_GRADE` 成绩分级
-  - `ID_MASK` 证件号脱敏
-- **多对一聚合**: 支持将源数据的多个字段（如：省、市、区）按指定符号拼接后填入同一个模板字段。
-- **格式锁定**: 强制文本格式导出(`forceText`)，彻底解决长数字（如身份证、学号）被 Excel 科学计数法吞噬的问题。
-- **模板格式边界**: 当前支持 `.xls`、`.xlsx`；输出保持与上传模板相同的格式和容器，不直接读取 `.numbers`。
-- **能力边界**: 当前优先覆盖已验证的教师模板结构；陌生模板仍要求用户检查 Sheet、表头、数据起始行和填入计划，不承诺任意模板自动完成。
+- 所有文件读取、匹配计算、工作副本修改与最终导出均在本地完成。
+- 与大模型对话时，应用会向用户配置的模型接口发送表头名称、模板结构摘要和脱敏后的样例值，用于语义映射与计划生成。
+- 原始模板与源文件始终保持只读。所有增量修改先写入独立任务工作副本，并在导出时输出为新文件。
+
+## 核心工作流
+
+1. **空白模板整段填入**：选择源文件与模板 → 对话分析表头与字段映射 → 生成带校验凭证（`planToken`）的填入计划 → 在确认对话框核对并导出新文件。
+2. **已有学生表增量匹配**：选择源文件与模板 → 检查唯一匹配键 → 预览匹配、歧义、缺失与冲突行 → 在「处理匹配」页逐行裁决或人工改值 → 写入工作副本（自动备份，支持回滚）→ 导出更新后的文件。
+3. **内置转换规则**：支持 `TRIM`、`UPPER`、`LOWER`、`CROP`、`REPLACE`、`PREFIX`、`SUFFIX`、`DATE_FORMAT`、`ID_BIRTHDATE`、`ID_AGE`、`SCORE_GRADE`、`ID_MASK`，以及固定值列与序号列生成。
 
 ## 快速开始
 
@@ -39,34 +35,48 @@ npm install
 
 ### 2. 开发模式联调
 
-启动 Vite 本地服务，并随后拉起 Electron 窗口进行联调开发：
+启动 Vite 开发服务并拉起 Electron 窗口：
 
 ```bash
 npm run dev:electron
 ```
 
-### 3. 打包构建
+### 3. 校验与测试
 
-构建 React 前端并使用 `electron-builder` 打包出 Windows 安装程序 (.exe)：
+```bash
+npm run lint
+npx tsc -p tsconfig.app.json --noEmit
+npm run electron:compile
+npm run test
+npm run test:template-corpus
+npm run test:s5-release
+```
+
+### 4. 打包构建
+
+构建前端与主进程并通过 `electron-builder` 输出安装包（支持 macOS arm64 `dmg`/`zip` 与 Windows `nsis`）：
 
 ```bash
 npm run build:electron
 ```
 
-构建结果将输出在 `release/` 目录中。
+构建产物输出在 `release/` 目录中。
 
 ## 目录结构
 
-- `/src`: React 前端代码 (UI组件、Hooks、类型定义)
-- `/electron`: Electron 主进程代码 (IPC 接口、窗口管理、Excel处理服务)
-- `/dist`: Vite 构建的前端产物
-- `/dist-electron`: `tsc` 编译后的主进程产物
-- `/release`: 打包出的最终可执行文件
+- `src/`：React 前端页面、对话框组件与工具函数
+- `electron/`：Electron 主进程入口、IPC 接口、LLM 会话引擎、SQLite 任务管理与 Excel 保真导出服务
+- `shared/`：前后端共享的类型定义、转换流水线、源行过滤与模板档案规则
+- `skills/excel-template-fill/`：应用内 Agent 技能指令与外部脚本入口
+- `fixtures/template-corpus/`：脱敏后的回归测试模板语料库
+- `docs/`：数据处理规则与架构说明
 
-## 开发契约
+## 数据处理规则
 
-模板识别、数据区域、填入计划和 Excel 导出的开发阶段、能力边界及验收标准统一维护在：
+模板读写、冲突拦截、格式保护、共享字符串擦除与写后校验规则维护在：
 
-- [模板适配开发与验收契约](docs/template-adaptation-contract.md)
+- [数据处理规则](docs/template-adaptation-contract.md)
 
-相关开发不得以单个模板或自动化测试通过替代该契约中的阶段验收。
+开发与沟通标准维护在：
+
+- [开发规范](AGENTS.md)
