@@ -6,6 +6,7 @@ import * as XLSX from "xlsx";
 import ExcelJS from "exceljs";
 import { WorkspaceService, type WorkspaceInfo } from "../workspaceService";
 import { applyMatchResolutions, findLastReservedRow } from "../matchWriteService";
+import { previewStudentMatch } from "../matchingService";
 import type { MatchContext, MatchResolutionMap } from "../../../shared/studentMatch";
 import type { ExportMapping } from "../../../shared/exportPlan";
 
@@ -399,5 +400,71 @@ describe("matchWriteService", () => {
     expect(result.warnings?.[0]).toContain("李*杨");
     expect(result.warnings?.[0]).toContain("450212****0838");
     expect(result.message).toContain("需要人工核对");
+  });
+
+  it("固定值和序号映射不静默覆盖目标已有不同内容，并在预览中标记冲突", async () => {
+    const conflictTargetPath = path.join(tempDirectory, "target-fixed-conflict.xlsx");
+    const targetBook = new ExcelJS.Workbook();
+    const sheet = targetBook.addWorksheet("登记表");
+    sheet.getCell("A1").value = "学生登记表";
+    ["序号", "学号", "姓名", "民族"].forEach((value, index) => {
+      sheet.getCell(3, index + 1).value = value;
+    });
+    sheet.getCell(4, 1).value = "99";
+    sheet.getCell(4, 2).value = "S001";
+    sheet.getCell(4, 3).value = "张三";
+    sheet.getCell(4, 4).value = "回族";
+    await targetBook.xlsx.writeFile(conflictTargetPath);
+
+    const fixedMappings = [
+      { targetColId: "col-0", targetName: "序号", sequence: true },
+      { targetColId: "col-1", targetName: "学号", sourceId: "src-0" },
+      { targetColId: "col-2", targetName: "姓名", sourceId: "src-1" },
+      { targetColId: "col-3", targetName: "民族", value: "汉族" },
+    ];
+    const previewInput = {
+      sourcePath,
+      targetPath: conflictTargetPath,
+      sourceSheetIndex: 1,
+      sourceHeaderStartRow: 1,
+      sourceHeaderEndRow: 1,
+      sourceDataStartRow: 2,
+      targetSheetIndex: 1,
+      targetHeaderStartRow: 3,
+      targetHeaderEndRow: 3,
+      targetDataStartRow: 4,
+    };
+    const preview = await previewStudentMatch(
+      previewInput,
+      [{ id: "key-id", fields: [{ sourceId: "src-0", targetColId: "col-1", kind: "unique_id", label: "学号" }] }],
+      fixedMappings,
+    );
+    expect(preview.rows[0]?.status).toBe("conflict");
+    expect(preview.rows[0]?.reasons).toEqual(expect.arrayContaining([
+      expect.stringContaining("TARGET_VALUE_CONFLICT:col-0:"),
+      expect.stringContaining("TARGET_VALUE_CONFLICT:col-3:"),
+    ]));
+
+    const fixedWorkspace = await workspaceService.ensure("task-fixed-conflict", sourcePath, conflictTargetPath);
+    const fixedContext: MatchContext = {
+      input: previewInput,
+      keys: [{ id: "key-id", fields: [{ sourceId: "src-0", targetColId: "col-1", kind: "unique_id", label: "学号" }] }],
+      mappings: fixedMappings,
+      savedAt: "2026-01-01T00:00:00.000Z",
+    };
+
+    const result = await applyMatchResolutions(fixedWorkspace, fixedContext, {
+      "2": resolution(2, "choose", 4),
+      "3": resolution(3, "ignore"),
+      "4": resolution(4, "ignore"),
+      "5": resolution(5, "ignore"),
+    });
+
+    expect(result.ok, result.error).toBe(true);
+    const verifyBook = new ExcelJS.Workbook();
+    await verifyBook.xlsx.readFile(fixedWorkspace.workingCopyPath);
+    const verifySheet = verifyBook.getWorksheet("登记表");
+    expect(verifySheet?.getCell(4, 1).value).toBe("99");
+    expect(verifySheet?.getCell(4, 4).value).toBe("回族");
   });
 });

@@ -8,8 +8,12 @@ interface SourceRowRef {
 const ID_PATTERN = /^\d{17}[\dXx]$/;
 const LEGACY_ID_PATTERN = /^\d{15}$/;
 
-const maskId = (value: string): string =>
-  value.length > 10 ? `${value.slice(0, 6)}****${value.slice(-4)}` : value;
+const maskId = (value: string): string => {
+  const trimmed = value.trim();
+  if (trimmed.length > 10) return `${trimmed.slice(0, 6)}****${trimmed.slice(-4)}`;
+  if (trimmed.length > 4) return `${trimmed.slice(0, 2)}****${trimmed.slice(-2)}`;
+  return "****";
+};
 
 const maskName = (value: string): string => {
   const chars = [...value];
@@ -18,8 +22,12 @@ const maskName = (value: string): string => {
   return `${chars[0]}${"*".repeat(chars.length - 2)}${chars[chars.length - 1]}`;
 };
 
-const maskPhone = (value: string): string =>
-  value.length === 11 ? `${value.slice(0, 3)}****${value.slice(-4)}` : value;
+const maskPhone = (value: string): string => {
+  const digits = value.replace(/[\s-]+/g, "");
+  if (digits.length >= 7) return `${digits.slice(0, 3)}****${digits.slice(-4)}`;
+  if (digits.length > 2) return `${digits[0]}****${digits.slice(-1)}`;
+  return "****";
+};
 
 const sourceIndexOf = (sourceId: string | undefined): number => {
   const match = sourceId?.match(/^src-(\d+)$/);

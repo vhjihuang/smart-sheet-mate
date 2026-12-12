@@ -90,6 +90,7 @@ export interface MatchResolution {
   updatedAt: string;
   cellOverrides?: MatchCellOverrides;
   appliedAt?: string;
+  appliedOperationId?: string;
   appliedTargetRow?: number;
 }
 

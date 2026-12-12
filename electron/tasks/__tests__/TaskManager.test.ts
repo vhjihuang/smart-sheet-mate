@@ -202,4 +202,39 @@ describe("TaskManager", () => {
     expect(messages[1].toolOutputJson).toBe(JSON.stringify({ ok: true }));
     expect(messages[2].content).toBe("已读取源文件结构");
   });
+
+  it("导出失败后再次导出成功会清空旧错误信息", () => {
+    const task = manager.createTask({ sourcePath: "/a.xlsx", targetPath: "/b.xlsx" });
+    manager.markAnalyzing(task.id);
+    manager.markPlanning(task.id);
+    manager.markReadyForReview(task.id);
+    manager.markWaitingForExport(task.id);
+    manager.markExportFailed(task.id, "目标文件被占用");
+
+    const exported = manager.markExported(task.id, "/out/final.xlsx");
+    expect(exported.status).toBe("EXPORTED");
+    expect(exported.errorMessage).toBeNull();
+  });
+
+  it("启动恢复会处理导出等待中的任务并结束残留的运行中工具", () => {
+    const task = manager.createTask({ sourcePath: "/a.xlsx", targetPath: "/b.xlsx" });
+    manager.markAnalyzing(task.id);
+    manager.markPlanning(task.id);
+    manager.markReadyForReview(task.id);
+    manager.markWaitingForExport(task.id);
+    manager.recordToolStart(task.id, "inspect_export_plan", {});
+    manager.appendChatMessage(task.id, {
+      id: "stale-tool",
+      role: "tool",
+      content: "",
+      toolName: "inspect_export_plan",
+      status: "running",
+    });
+
+    const recoveredCount = manager.recoverInterruptedTasks();
+    expect(recoveredCount).toBe(1);
+    expect(manager.getTask(task.id)?.status).toBe("INTERRUPTED");
+    expect(manager.listToolExecutions(task.id)[0]?.status).toBe("error");
+    expect(manager.listChatMessages(task.id)[0]?.status).toBe("error");
+  });
 });

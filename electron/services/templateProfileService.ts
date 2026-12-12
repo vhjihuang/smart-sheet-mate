@@ -55,8 +55,26 @@ const targetColIndex = (targetColId: string): number => {
   return match ? Number(match[1]) : -1;
 };
 
+const resolveSourceLabel = (
+  mapping: ExportMapping,
+  sourceHeaders?: string[],
+): ExportMapping => {
+  const cloned = structuredClone(mapping);
+  if (cloned.sourceLabel || !cloned.sourceId || !sourceHeaders) return cloned;
+  const match = cloned.sourceId.match(/^src-(\d+)$/);
+  if (!match) return cloned;
+  const label = sourceHeaders[Number(match[1])]?.trim();
+  return label ? { ...cloned, sourceLabel: label } : cloned;
+};
+
 export class TemplateProfileService {
   constructor(private readonly baseDir: string) {}
+
+  async readHeaderLabels(lookup: TemplateProfileLookup): Promise<string[]> {
+    const { rows } = await this.readHeaderGrid(lookup);
+    const columnCount = rows.reduce((max, row) => Math.max(max, row?.length ?? 0), 0);
+    return Array.from({ length: columnCount }, (_, colIndex) => headerLabelPath(rows, colIndex));
+  }
 
   async fingerprint(lookup: TemplateProfileLookup): Promise<TemplateProfileFingerprint> {
     return (await this.readHeaderGrid(lookup)).fingerprint;
@@ -74,6 +92,7 @@ export class TemplateProfileService {
   async saveFromMappings(
     lookup: TemplateProfileLookup,
     mappings: ExportMapping[],
+    sourceHeaders?: string[],
   ): Promise<TemplateProfile> {
     const { rows, fingerprint } = await this.readHeaderGrid(lookup);
     const headerColumnCount = rows.reduce((max, row) => Math.max(max, row?.length ?? 0), 0);
@@ -117,7 +136,7 @@ export class TemplateProfileService {
         colIndex,
         targetName,
         action,
-        mappings: own.map((mapping) => structuredClone(mapping)),
+        mappings: own.map((mapping) => resolveSourceLabel(mapping, sourceHeaders)),
       };
     });
 

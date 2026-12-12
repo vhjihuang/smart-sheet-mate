@@ -47,14 +47,18 @@ const alreadyApplied = (resolution: MatchResolution | undefined): boolean => Boo
 const markApplied = (
   resolutions: MatchResolutionMap,
   sourceRow: number,
+  action: MatchResolution["action"],
+  operationId: string,
+  targetRow?: number,
   appliedTargetRow?: number,
 ): void => {
   const current = resolutions[String(sourceRow)];
-  if (!current) return;
+  const now = new Date().toISOString();
   resolutions[String(sourceRow)] = {
-    ...current,
-    appliedAt: new Date().toISOString(),
-    appliedTargetRow,
+    ...(current ?? { sourceRow, action, targetRow, updatedAt: now }),
+    appliedAt: now,
+    appliedOperationId: operationId,
+    ...(appliedTargetRow !== undefined ? { appliedTargetRow } : {}),
   };
 };
 
@@ -77,7 +81,9 @@ export const findLastReservedRow = async (
     for (let row = startRow; row <= sheet.rowCount; row += 1) {
       const reserved = mappedColumns.every((column) => {
         const cell = sheet.getCell(row, column);
-        return cell.isMerged || Boolean(cell.border && Object.keys(cell.border).length > 0);
+        const empty = cell.value === null || cell.value === undefined || String(cell.value).trim() === "";
+        const hasBorder = Boolean(cell.border && Object.keys(cell.border).length > 0);
+        return !cell.isMerged && empty && hasBorder;
       });
       if (!reserved) break;
       last = row;
@@ -141,8 +147,14 @@ export const applyMatchResolutions = async (
 
   const pendingNewRows = preview.rows.filter((row) => {
     const resolution = nextResolutions[String(row.sourceRow)];
-    return resolution?.action === "new" && !alreadyApplied(resolution);
+    return resolution?.action === "new"
+      && !resolution.appliedTargetRow
+      && !alreadyApplied(resolution);
   });
+
+  const lastExistingRow = targetRows.length > 0
+    ? Math.max(...targetRows.map((row) => row.rowNumber))
+    : Number(input.targetDataStartRow) - 1;
 
   let nextNewRow = 0;
   let allowAppendRows = false;
@@ -157,7 +169,7 @@ export const applyMatchResolutions = async (
       templateSheetIndex: input.targetSheetIndex,
       templateHeaderStartRow: input.targetHeaderStartRow,
       templateHeaderEndRow: input.targetHeaderEndRow,
-      templateDataStartRow: input.targetDataStartRow,
+      templateDataStartRow: lastExistingRow + 1,
       mappings,
     };
     const response = await inspectExportPlan(buildExportPayload(request));
@@ -165,9 +177,6 @@ export const applyMatchResolutions = async (
       return fail(response.Message || "无法计算新增行位置");
     }
     const plan = response.Plan;
-    const lastExistingRow = targetRows.length > 0
-      ? Math.max(...targetRows.map((row) => row.rowNumber))
-      : Number(input.targetDataStartRow) - 1;
     const isExistingContentIssue = (issue: { code: string; locations?: string[] }): boolean => {
       if (issue.code === "TARGET_CELLS_NOT_EMPTY" || issue.code === "RESERVED_ROWS_INSUFFICIENT") {
         return true;
@@ -206,10 +215,12 @@ export const applyMatchResolutions = async (
     nextNewRow = lastExistingRow + 1;
   }
 
+  const operationId = randomUUID();
   const writes: MinimalCellWrite[] = [];
   const allowOverwrite = new Set<string>();
   const issues: string[] = [];
   const appliedSourceRows: number[] = [];
+  const usedTargetRows = new Set<number>();
   let updatedRowCount = 0;
   let appendedRowCount = 0;
   let skippedCellCount = 0;
@@ -257,12 +268,45 @@ export const applyMatchResolutions = async (
 
     if (action === "new") {
       if (reapply) continue;
+      if (resolution?.appliedTargetRow) {
+        const existingNewRow = resolution.appliedTargetRow;
+        if (usedTargetRows.has(existingNewRow)) {
+          return fail(`多个源行指向同一个目标第 ${existingNewRow} 行，请先在纠正页调整后再写入`);
+        }
+        usedTargetRows.add(existingNewRow);
+        const existingValues = targetByRow.get(existingNewRow) ?? [];
+        const rowWrites = buildMinimalCellWrites([sourceValues as string[]], rules, existingNewRow, dataStartRow);
+        applyCellOverrides(rowWrites, existingNewRow, resolution.cellOverrides);
+        let added = 0;
+        for (const write of rowWrites) {
+          const value = String(write.value ?? "");
+          if (!value.trim()) continue;
+          const current = String(existingValues[write.column - 1] ?? "").trim();
+          if (current && current === value.trim()) {
+            skippedCellCount += 1;
+            continue;
+          }
+          if (current) allowOverwrite.add(`${columnName(write.column)}${existingNewRow}`);
+          writes.push(withForceText({ ...write, value }));
+          added += 1;
+        }
+        if (added > 0) {
+          updatedRowCount += 1;
+          markApplied(nextResolutions, row.sourceRow, action, operationId, existingNewRow, existingNewRow);
+          appliedSourceRows.push(row.sourceRow);
+        }
+        continue;
+      }
       if (!nextNewRow) return fail("无法计算新增行位置");
+      if (usedTargetRows.has(nextNewRow)) {
+        return fail(`多个源行指向同一个目标第 ${nextNewRow} 行，请先在纠正页调整后再写入`);
+      }
+      usedTargetRows.add(nextNewRow);
       const rowWrites = buildMinimalCellWrites([sourceValues as string[]], rules, nextNewRow, dataStartRow)
         .filter((write) => String(write.value ?? "").trim() !== "");
       applyCellOverrides(rowWrites, nextNewRow, resolution?.cellOverrides);
       writes.push(...rowWrites.map(withForceText));
-      markApplied(nextResolutions, row.sourceRow, nextNewRow);
+      markApplied(nextResolutions, row.sourceRow, action, operationId, nextNewRow, nextNewRow);
       appliedSourceRows.push(row.sourceRow);
       appendedRowCount += 1;
       nextNewRow += 1;
@@ -272,6 +316,10 @@ export const applyMatchResolutions = async (
     if (!targetRow || !targetByRow.has(targetRow)) {
       return fail(`源第 ${row.sourceRow} 行没有有效的目标行，已停止写入`);
     }
+    if (usedTargetRows.has(targetRow)) {
+      return fail(`多个源行指向同一个目标第 ${targetRow} 行，请先在纠正页调整后再写入`);
+    }
+    usedTargetRows.add(targetRow);
 
     const targetValues = targetByRow.get(targetRow) ?? [];
     const rowWrites = buildMinimalCellWrites([sourceValues as string[]], rules, targetRow, dataStartRow);
@@ -298,7 +346,7 @@ export const applyMatchResolutions = async (
     }
     if (added > 0) {
       updatedRowCount += 1;
-      markApplied(nextResolutions, row.sourceRow);
+      markApplied(nextResolutions, row.sourceRow, action, operationId, targetRow);
       appliedSourceRows.push(row.sourceRow);
     }
   }
@@ -323,7 +371,6 @@ export const applyMatchResolutions = async (
   }
   const backupPath = path.join(workspace.dir, `working-copy.backup-${Date.now()}${extension}`);
   const tempPath = path.join(workspace.dir, `working-copy.tmp-${randomUUID()}${extension}`);
-  const operationId = randomUUID();
   const targetHashBefore = workspace.targetPath
     ? sha256(await fs.readFile(workspace.targetPath))
     : "";

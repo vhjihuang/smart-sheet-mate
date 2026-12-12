@@ -198,13 +198,21 @@ export class TaskManager {
   }
 
   recoverInterruptedTasks(): number {
-    const activeStatuses: TaskStatus[] = ["ANALYZING", "PLANNING", "EXECUTING", "VERIFYING"];
+    const activeStatuses: TaskStatus[] = [
+      "ANALYZING",
+      "PLANNING",
+      "WAITING_FOR_EXPORT",
+      "EXECUTING",
+      "VERIFYING",
+    ];
     const tasks = this.repository.listTasksByStatuses(activeStatuses);
+    const timestamp = now();
     for (const task of tasks) {
+      this.repository.failRunningToolsForTask(task.id, timestamp);
       this.repository.updateStatus(
         task.id,
         "INTERRUPTED",
-        now(),
+        timestamp,
         "应用上次退出时任务尚未完成，可继续对话恢复",
       );
       this.audit(task.id, "system", "task.interrupted_on_startup", { from: task.status });
@@ -230,7 +238,8 @@ export class TaskManager {
 
   recordToolResult(executionId: string | null, taskId: string, toolName: string, output: unknown): void {
     if (!executionId) return;
-    const success = Boolean((output as { ok?: boolean } | null)?.ok);
+    const failed = (output as { ok?: boolean } | null)?.ok === false;
+    const success = !failed;
     this.repository.finishToolExecution(
       executionId,
       success ? "success" : "error",
@@ -248,25 +257,27 @@ export class TaskManager {
   }
 
   replacePlanIssues(taskId: string, issues: ExportPlanIssue[]): void {
-    this.repository.deleteOpenIssues(taskId);
-    const timestamp = now();
-    for (const issue of issues) {
-      const record: TaskIssue = {
-        id: randomUUID(),
-        taskId,
-        type: issue.code,
-        severity: issue.level,
-        locationJson: safeJson(issue.locations ?? []),
-        description: issue.message,
-        suggestedActionsJson: "[]",
-        status: "open",
-        resolutionJson: null,
-        createdAt: timestamp,
-        resolvedAt: null,
-      };
-      this.repository.insertIssue(record);
-    }
-    this.audit(taskId, "system", "task.issues_updated", { count: issues.length });
+    this.repository.runInTransaction(() => {
+      this.repository.deleteOpenIssues(taskId);
+      const timestamp = now();
+      for (const issue of issues) {
+        const record: TaskIssue = {
+          id: randomUUID(),
+          taskId,
+          type: issue.code,
+          severity: issue.level,
+          locationJson: safeJson(issue.locations ?? []),
+          description: issue.message,
+          suggestedActionsJson: "[]",
+          status: "open",
+          resolutionJson: null,
+          createdAt: timestamp,
+          resolvedAt: null,
+        };
+        this.repository.insertIssue(record);
+      }
+      this.audit(taskId, "system", "task.issues_updated", { count: issues.length });
+    });
   }
 
   listIssues(taskId: string): TaskIssue[] {

@@ -18,6 +18,7 @@ export const createChatHistoryRecorder = (
 ): ChatHistoryRecorder => {
   let assistantId: string | null = null;
   let assistantText = '';
+  const runId = randomUUID();
 
   const flushAssistant = () => {
     if (assistantId && assistantText.trim() !== '') {
@@ -31,7 +32,7 @@ export const createChatHistoryRecorder = (
     assistantText = '';
   };
 
-  const toolMessageId = (toolCallId: string) => `${taskId}:${toolCallId}`;
+  const toolMessageId = (toolCallId: string) => `${taskId}:${runId}:${toolCallId}`;
 
   return {
     attach: (event) => {

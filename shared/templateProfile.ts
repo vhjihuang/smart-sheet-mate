@@ -41,11 +41,16 @@ const compactHeader = (text: string): string => String(text ?? "").replace(/[\s\
 
 const describesIdentity = (header: string): boolean => /身份证|证件号/.test(header);
 
-export const applyHeaderDerivations = (columns: TemplateProfileColumn[]): TemplateProfileColumn[] => {
-  const identitySourceId = columns
-    .filter((column) => describesIdentity(compactHeader(column.targetName)))
-    .flatMap((column) => column.mappings)
-    .find((mapping) => mapping.sourceId)?.sourceId;
+export const applyHeaderDerivations = (
+  columns: TemplateProfileColumn[],
+  options?: { identitySourceId?: string },
+): TemplateProfileColumn[] => {
+  const identitySourceId = options
+    ? options.identitySourceId
+    : columns
+      .filter((column) => describesIdentity(compactHeader(column.targetName)))
+      .flatMap((column) => column.mappings)
+      .find((mapping) => mapping.sourceId)?.sourceId;
 
   return columns.map((column) => {
     if (column.action !== "skip") return column;
@@ -89,12 +94,73 @@ export const applyHeaderDerivations = (columns: TemplateProfileColumn[]): Templa
   });
 };
 
+export const resolveProfileColumnsForSource = (
+  columns: TemplateProfileColumn[],
+  sourceHeaders: string[],
+): TemplateProfileColumn[] => {
+  const indexByHeader = new Map<string, number>();
+  const duplicateHeaders = new Set<string>();
+  sourceHeaders.forEach((label, index) => {
+    const key = compactHeader(label);
+    if (!key) return;
+    if (indexByHeader.has(key)) {
+      duplicateHeaders.add(key);
+      return;
+    }
+    indexByHeader.set(key, index);
+  });
+
+  return columns.map((column) => {
+    if (column.action === "skip" || column.mappings.length === 0) return column;
+    const resolvedMappings: ExportMapping[] = [];
+    for (const mapping of column.mappings) {
+      if (mapping.value != null || mapping.sequence) {
+        resolvedMappings.push(mapping);
+        continue;
+      }
+      if (mapping.sourceLabel) {
+        const key = compactHeader(mapping.sourceLabel);
+        if (!key || duplicateHeaders.has(key)) continue;
+        const matchedIndex = indexByHeader.get(key);
+        if (matchedIndex === undefined) continue;
+        resolvedMappings.push({ ...mapping, sourceId: `src-${matchedIndex}` });
+        continue;
+      }
+      if (mapping.sourceId) {
+        const match = mapping.sourceId.match(/^src-(\d+)$/);
+        if (match && Number(match[1]) < sourceHeaders.length) {
+          resolvedMappings.push(mapping);
+        }
+      }
+    }
+    if (resolvedMappings.length === 0) {
+      return {
+        ...column,
+        action: "skip",
+        mappings: [],
+        skipReason: "源表未找到匹配列，请重新映射",
+      };
+    }
+    return { ...column, mappings: resolvedMappings };
+  });
+};
+
 export const mergeHeaderDerivations = (
   columns: TemplateProfileColumn[],
   mappings: ExportMapping[],
 ): ExportMapping[] => {
   const covered = new Set(mappings.map((mapping) => mapping.targetColId));
-  const derived = profileColumnsToMappings(applyHeaderDerivations(columns))
-    .filter((mapping) => !covered.has(mapping.targetColId));
+  const identityTargets = new Set(
+    columns
+      .filter((column) => describesIdentity(compactHeader(column.targetName)))
+      .map((column) => column.targetColId),
+  );
+  const identitySourceId = mappings
+    .filter((mapping) => identityTargets.has(mapping.targetColId))
+    .find((mapping) => mapping.sourceId)?.sourceId;
+  const skippedOnly = columns.filter((column) => column.action === "skip");
+  const derived = profileColumnsToMappings(
+    applyHeaderDerivations(skippedOnly, { identitySourceId }),
+  ).filter((mapping) => !covered.has(mapping.targetColId));
   return derived.length > 0 ? [...mappings, ...derived] : mappings;
 };

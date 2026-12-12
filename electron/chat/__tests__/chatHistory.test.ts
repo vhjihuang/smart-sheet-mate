@@ -49,7 +49,7 @@ describe("createChatHistoryRecorder", () => {
     const messages = manager.listChatMessages(task.id);
     expect(messages.map((message) => message.role)).toEqual(["assistant", "tool", "assistant"]);
     expect(messages[0].content).toBe("我先读取源文件结构。");
-    expect(messages[1].id).toBe(`${task.id}:call-1`);
+    expect(messages[1].id).toMatch(new RegExp(`^${task.id}:[^:]+:call-1$`));
     expect(messages[1].status).toBe("success");
     expect(messages[1].toolOutputJson).toBe(JSON.stringify({ ok: true, columns: [] }));
     expect(messages[2].content).toBe("读取完成。");
@@ -78,5 +78,24 @@ describe("createChatHistoryRecorder", () => {
     expect(messages.map((message) => message.role)).toEqual(["tool", "error"]);
     expect(messages[0].status).toBe("error");
     expect(messages[1].content).toBe("模型调用失败");
+  });
+
+  it("跨轮复用相同 toolCallId 时不会产生主键冲突或覆写旧结果", () => {
+    const task = manager.createTask({ sourcePath: "/a.xlsx", targetPath: "/b.xlsx" });
+    const firstTurn = createChatHistoryRecorder(manager, task.id);
+    firstTurn.attach({ type: "tool-call", toolCallId: "call_0", toolName: "get_source_columns", input: { round: 1 } });
+    firstTurn.attach({ type: "tool-result", toolCallId: "call_0", toolName: "get_source_columns", output: { ok: true, round: 1 } });
+    firstTurn.attach({ type: "done" });
+
+    const secondTurn = createChatHistoryRecorder(manager, task.id);
+    secondTurn.attach({ type: "tool-call", toolCallId: "call_0", toolName: "get_source_columns", input: { round: 2 } });
+    secondTurn.attach({ type: "tool-result", toolCallId: "call_0", toolName: "get_source_columns", output: { ok: true, round: 2 } });
+    secondTurn.attach({ type: "done" });
+
+    const messages = manager.listChatMessages(task.id);
+    expect(messages).toHaveLength(2);
+    expect(messages[0].id).not.toBe(messages[1].id);
+    expect(messages[0].toolOutputJson).toBe(JSON.stringify({ ok: true, round: 1 }));
+    expect(messages[1].toolOutputJson).toBe(JSON.stringify({ ok: true, round: 2 }));
   });
 });

@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { applyHeaderDerivations, mergeHeaderDerivations, type TemplateProfileColumn } from "../templateProfile";
+import {
+  applyHeaderDerivations,
+  mergeHeaderDerivations,
+  resolveProfileColumnsForSource,
+  type TemplateProfileColumn,
+} from "../templateProfile";
 
 const column = (
   targetColId: string,
@@ -73,7 +78,32 @@ describe("mergeHeaderDerivations", () => {
       { targetColId: "col-5", sourceId: "src-9" },
     ]);
     expect(merged.map((mapping) => mapping.targetColId)).toEqual([
-      "col-3", "col-5", "col-0", "col-6", "col-7", "col-8", "col-14",
+      "col-3", "col-5", "col-0", "col-6", "col-7", "col-8",
     ]);
+  });
+
+  it("按当前 mappings 的身份证列派生，不复用旧档案的身份证源列", () => {
+    const mappings = [{ targetColId: "col-3", sourceId: "src-11" }];
+    const merged = mergeHeaderDerivations(baseColumns(), mappings);
+    expect(merged.find((mapping) => mapping.targetColId === "col-7")?.sourceId).toBe("src-11");
+  });
+});
+
+describe("resolveProfileColumnsForSource", () => {
+  it("按 sourceLabel 重新解析新源表列号，找不到时不自动绑定", () => {
+    const columns: TemplateProfileColumn[] = [
+      column("col-1", "姓名", "map", [{ targetColId: "col-1", sourceId: "src-0", sourceLabel: "姓名" }]),
+      column("col-2", "民族", "map", [{ targetColId: "col-2", sourceId: "src-1", sourceLabel: "民族" }]),
+    ];
+
+    const resolved = resolveProfileColumnsForSource(columns, ["班级", "姓名"]);
+    expect(resolved[0]).toMatchObject({
+      action: "map",
+      mappings: [{ targetColId: "col-1", sourceId: "src-1", sourceLabel: "姓名" }],
+    });
+    expect(resolved[1]).toMatchObject({
+      action: "skip",
+      mappings: [],
+    });
   });
 });

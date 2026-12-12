@@ -71,15 +71,19 @@ const readResolutions = async (workspace: WorkspaceInfo): Promise<MatchResolutio
 const resetAppliedRows = async (
   workspace: WorkspaceInfo,
   sourceRows: number[],
+  operationId: string,
 ): Promise<void> => {
   const resolutions = await readResolutions(workspace);
   let changed = false;
   for (const sourceRow of sourceRows) {
     const record = resolutions[String(sourceRow)];
     if (!record || (!record.appliedAt && record.appliedTargetRow === undefined)) continue;
+    const sameOperation = !record.appliedOperationId || record.appliedOperationId === operationId;
+    if (!sameOperation) continue;
     resolutions[String(sourceRow)] = {
       ...record,
       appliedAt: undefined,
+      appliedOperationId: undefined,
       appliedTargetRow: undefined,
     };
     changed = true;
@@ -95,7 +99,12 @@ export const recoverPendingWrite = async (
 
   const resolutions = await readResolutions(workspace);
   const finished = journal.sourceRows.length > 0
-    && journal.sourceRows.every((sourceRow) => Boolean(resolutions[String(sourceRow)]?.appliedAt));
+    && journal.sourceRows.every((sourceRow) => {
+      const record = resolutions[String(sourceRow)];
+      if (!record?.appliedAt) return false;
+      if (record.appliedOperationId) return record.appliedOperationId === journal.operationId;
+      return true;
+    });
 
   if (finished || journal.sourceRows.length === 0) {
     await clearPendingWrite(workspace);
@@ -107,7 +116,7 @@ export const recoverPendingWrite = async (
     return { recovered: true, error: restored.error ?? "工作副本回滚失败" };
   }
 
-  await resetAppliedRows(workspace, journal.sourceRows);
+  await resetAppliedRows(workspace, journal.sourceRows, journal.operationId);
   await clearPendingWrite(workspace);
   return { recovered: true, action: "rolled_back" };
 };

@@ -156,17 +156,29 @@ const conflictReasons = (
   targetValues: unknown[],
   mappings: ExportMapping[] | undefined,
   targetLabels: string[] = [],
+  targetRowNumber = 1,
+  targetDataStartRow = 1,
 ): string[] => {
   const reasons: string[] = [];
   for (const mapping of mappings ?? []) {
-    if (mapping.value != null || mapping.sequence) continue;
-    const sourceIndex = columnIndex(mapping.sourceId ?? "", "src");
     const targetIndex = columnIndex(mapping.targetColId, "col");
-    if (sourceIndex < 0 || targetIndex < 0) continue;
-    const sourceText = applyPipeline(
-      String(sourceValues[sourceIndex] ?? ""),
-      normalizeTransformSteps(mapping.steps),
-    ).trim();
+    if (targetIndex < 0) continue;
+    let sourceText = "";
+    if (mapping.value != null) {
+      sourceText = applyPipeline(
+        String(mapping.value),
+        normalizeTransformSteps(mapping.steps),
+      ).trim();
+    } else if (mapping.sequence) {
+      sourceText = String(targetRowNumber - targetDataStartRow + 1);
+    } else {
+      const sourceIndex = columnIndex(mapping.sourceId ?? "", "src");
+      if (sourceIndex < 0) continue;
+      sourceText = applyPipeline(
+        String(sourceValues[sourceIndex] ?? ""),
+        normalizeTransformSteps(mapping.steps),
+      ).trim();
+    }
     const targetText = String(targetValues[targetIndex] ?? "").trim();
     if (targetText !== "" && sourceText !== ""
       && normalizeMatchValue(sourceText) !== normalizeMatchValue(targetText)) {
@@ -285,7 +297,14 @@ export const previewStudentMatch = async (
     } else {
       const target = targetByRow.get(candidates[0]);
       const conflicts = target
-        ? conflictReasons(sourceRow.values, target.values, mappings, targetLabels)
+        ? conflictReasons(
+          sourceRow.values,
+          target.values,
+          mappings,
+          targetLabels,
+          target.rowNumber,
+          Number(input.targetDataStartRow),
+        )
         : [];
       if (conflicts.length > 0) {
         status = "conflict";
@@ -308,7 +327,7 @@ export const previewStudentMatch = async (
 
   const count = (status: MatchRowResult["status"]) => rows.filter((row) => row.status === status).length;
   const uncheckedMappingCount = 0;
-  const conflictCheckComplete = true;
+  const conflictCheckComplete = Array.isArray(mappings) && mappings.length > 0;
   const summary: MatchSummary = {
     sourceRowCount: sourceRows.length,
     targetRowCount: targetRows.length,

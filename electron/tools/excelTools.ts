@@ -7,7 +7,12 @@ import { inspectExportPlan } from "../services/exportPlanner";
 import { inspectMinimalXlsTemplate } from "../services/minimalXlsExporter";
 import { inspectMinimalXlsxTemplate } from "../services/minimalXlsxExporter";
 import { buildExportPayload } from "../services/exportRequest";
-import { applyHeaderDerivations, mergeHeaderDerivations, profileColumnsToMappings } from "../../shared/templateProfile";
+import {
+  applyHeaderDerivations,
+  mergeHeaderDerivations,
+  profileColumnsToMappings,
+  resolveProfileColumnsForSource,
+} from "../../shared/templateProfile";
 import type { ExportMapping, ExportRequest } from "../../shared/exportPlan";
 import type { TemplateProfileService } from "../services/templateProfileService";
 import type { MatchInputBase, MatchKeyPlan } from "../../shared/studentMatch";
@@ -69,10 +74,13 @@ const fileExists = async (filePath: string): Promise<boolean> => {
 };
 
 const maskValue = (value: unknown): string => {
-  const text = value == null ? "" : String(value);
-  if (/^\d{17}[\dXx]$/.test(text)) return `${text.slice(0, 6)}****${text.slice(-4)}`;
-  if (/^1\d{10}$/.test(text)) return `${text.slice(0, 3)}****${text.slice(-4)}`;
-  if (/^\d{8,}$/.test(text)) return `${text.slice(0, 3)}****${text.slice(-2)}`;
+  const text = (value == null ? "" : String(value)).trim();
+  const compact = text.replace(/[\s-]+/g, "");
+  if (/^[A-Za-z]?\d{17}[\dXx]$/.test(compact) || /^\d{15}$/.test(compact)) {
+    return `${compact.slice(0, 6)}****${compact.slice(-4)}`;
+  }
+  if (/^1\d{9,11}$/.test(compact)) return `${compact.slice(0, 3)}****${compact.slice(-4)}`;
+  if (/^\d{8,}$/.test(compact)) return `${compact.slice(0, 3)}****${compact.slice(-2)}`;
   return text;
 };
 
@@ -186,7 +194,9 @@ const getTemplateStructure = async (args: CommonTemplateArgs): Promise<ToolResul
     : detection?.headerEndRow;
   const dataStartRow = Number.isInteger(args.templateDataStartRow)
     ? Number(args.templateDataStartRow)
-    : detection?.dataStartRow ?? null;
+    : Number.isInteger(headerEnd)
+      ? Math.max(Number(headerEnd) + 1, detection?.dataStartRow ?? 0)
+      : detection?.dataStartRow ?? null;
   const headerWarnings: Array<Record<string, unknown>> = [];
   if (detection && Number.isInteger(explicitStart) && Number(explicitStart) !== detection.headerStartRow) {
     headerWarnings.push({
@@ -335,7 +345,7 @@ const getSourceColumns = async (args: CommonSourceArgs & {
     : detection.headerEndRow;
   const headerRows = rows.slice(Math.max(0, headerStart - 1), Math.max(0, headerEnd));
   const columnCount = rows.reduce((max, row) => Math.max(max, row?.length ?? 0), 0);
-  const dataStart = detection.dataStartRow;
+  const dataStart = Math.max(headerEnd + 1, detection.dataStartRow);
 
   const columns: SourceColumnShape[] = Array.from({ length: columnCount }, (_, colIndex) => ({
     sourceId: `src-${colIndex}`,
@@ -498,7 +508,19 @@ const previewStudentMatchTool = async (args: MatchArgs): Promise<ToolResult> => 
       : null;
     if (!mappings || mappings.length === 0) {
       if (stored) {
-        mappings = profileColumnsToMappings(applyHeaderDerivations(stored.columns));
+        const sourceHeaders = templateProfileService
+          ? await templateProfileService.readHeaderLabels({
+            templatePath: prepared.input.sourcePath,
+            sheetIndex: (prepared.input.sourceSheetIndex ?? 1) - 1,
+            headerStartRow: prepared.input.sourceHeaderStartRow,
+            headerEndRow: prepared.input.sourceHeaderEndRow,
+            dataStartRow: prepared.input.sourceDataStartRow,
+          }).catch(() => null)
+          : null;
+        const resolvedColumns = sourceHeaders
+          ? resolveProfileColumnsForSource(stored.columns, sourceHeaders)
+          : stored.columns;
+        mappings = profileColumnsToMappings(applyHeaderDerivations(resolvedColumns));
         mappingsFromProfile = mappings.length > 0;
       }
     } else if (stored) {

@@ -24,7 +24,9 @@ interface SheetStyleGrid {
 
 const toHexColor = (argb?: string): string | undefined => {
   if (!argb) return undefined;
-  const hex = argb.replace(/^#/, "").slice(-6).toLowerCase();
+  const cleaned = argb.replace(/^#/, "").trim();
+  if (cleaned.length === 8 && cleaned.startsWith("00")) return undefined;
+  const hex = cleaned.slice(-6).toLowerCase();
   return /^[0-9a-f]{6}$/i.test(hex) ? `#${hex}` : undefined;
 };
 
@@ -264,20 +266,20 @@ export const previewWorkingCopyWithResolutions = async (
   const tempCopy = path.join(tempDir, `working-copy${extension}`);
   const sheetIndex = context.input.targetSheetIndex ?? 1;
 
-  await fs.copyFile(workspace.workingCopyPath, tempCopy);
-  const headerStart = Number(context.input.targetHeaderStartRow);
-  const headerEnd = Number(context.input.targetHeaderEndRow);
-  const headerRows = Number.isInteger(headerStart) && Number.isInteger(headerEnd) && headerEnd >= headerStart
-    ? { startRow: headerStart - 1, endRow: headerEnd - 1 }
-    : undefined;
-  const before = await readSheetSnapshot(workspace.workingCopyPath, sheetIndex, headerRows);
-  const tempWorkspace: WorkspaceInfo = {
-    ...workspace,
-    dir: tempDir,
-    workingCopyPath: tempCopy,
-  };
-
   try {
+    await fs.copyFile(workspace.workingCopyPath, tempCopy);
+    const headerStart = Number(context.input.targetHeaderStartRow);
+    const headerEnd = Number(context.input.targetHeaderEndRow);
+    const headerRows = Number.isInteger(headerStart) && Number.isInteger(headerEnd) && headerEnd >= headerStart
+      ? { startRow: headerStart - 1, endRow: headerEnd - 1 }
+      : undefined;
+    const before = await readSheetSnapshot(workspace.workingCopyPath, sheetIndex, headerRows);
+    const tempWorkspace: WorkspaceInfo = {
+      ...workspace,
+      dir: tempDir,
+      workingCopyPath: tempCopy,
+    };
+
     const applied = await applyMatchResolutions(tempWorkspace, context, resolutions);
     const after = await readSheetSnapshot(tempCopy, sheetIndex, headerRows);
     const snapshot = markChanges(after, before);

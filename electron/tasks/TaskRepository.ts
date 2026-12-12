@@ -153,19 +153,29 @@ export class TaskRepository {
     return rows.map(toTask);
   }
 
-  deleteTask(id: string): void {
+  runInTransaction<T>(work: () => T): T {
     this.db.exec("BEGIN");
     try {
+      const value = work();
+      this.db.exec("COMMIT");
+      return value;
+    } catch (error) {
+      try {
+        this.db.exec("ROLLBACK");
+      } catch {
+      }
+      throw error;
+    }
+  }
+
+  deleteTask(id: string): void {
+    this.runInTransaction(() => {
       this.db.prepare("DELETE FROM tool_executions WHERE task_id = ?").run(id);
       this.db.prepare("DELETE FROM issues WHERE task_id = ?").run(id);
       this.db.prepare("DELETE FROM audit_logs WHERE task_id = ?").run(id);
       this.db.prepare("DELETE FROM chat_messages WHERE task_id = ?").run(id);
       this.db.prepare("DELETE FROM tasks WHERE id = ?").run(id);
-      this.db.exec("COMMIT");
-    } catch (error) {
-      this.db.exec("ROLLBACK");
-      throw error;
-    }
+    });
   }
 
   listTasksByStatuses(statuses: TaskStatus[]): Task[] {
@@ -200,7 +210,7 @@ export class TaskRepository {
 
   setOutput(id: string, outputPath: string, status: TaskStatus, updatedAt: string): void {
     this.db.prepare(
-      "UPDATE tasks SET output_path = ?, status = ?, updated_at = ? WHERE id = ?",
+      "UPDATE tasks SET output_path = ?, status = ?, updated_at = ?, error_message = NULL WHERE id = ?",
     ).run(outputPath, status, updatedAt, id);
   }
 
@@ -339,6 +349,16 @@ export class TaskRepository {
     this.db.prepare(
       "UPDATE chat_messages SET tool_output_json = ?, status = ? WHERE id = ? AND task_id = ?",
     ).run(toolOutputJson, status, id, taskId);
+  }
+
+  failRunningToolsForTask(taskId: string, finishedAt: string): void {
+    const errorPayload = JSON.stringify({ error: "应用异常退出导致工具执行中断" });
+    this.db.prepare(
+      "UPDATE tool_executions SET status = 'error', result_json = COALESCE(result_json, ?), finished_at = ? WHERE task_id = ? AND status = 'running'",
+    ).run(errorPayload, finishedAt, taskId);
+    this.db.prepare(
+      "UPDATE chat_messages SET status = 'error', tool_output_json = COALESCE(tool_output_json, ?) WHERE task_id = ? AND role = 'tool' AND status = 'running'",
+    ).run(errorPayload, taskId);
   }
 
   listChatMessages(taskId: string): ChatMessage[] {
