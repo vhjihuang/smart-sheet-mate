@@ -151,6 +151,16 @@ describe('其他转换', () => {
       params: { keepStart: 4, keepEnd: 2 },
     };
     expect(applyStep('450881201206237414', step)).toBe('4508************14');
+    expect(applyStep('450881201206237414', { type: 'ID_MASK', params: { keepStart: 4, keepEnd: 0 } })).toBe('4508**************');
+  });
+
+  it('DATE_FORMAT 不把 4 位年份当序列号，也不把非法日期回绕', () => {
+    const step: SharedTransformStep = {
+      type: 'DATE_FORMAT',
+      params: { toFormat: 'YYYY-MM-DD' },
+    };
+    expect(applyStep('2024', step)).toBe('2024');
+    expect(applyStep('20240230', step)).toBe('20240230');
   });
 });
 

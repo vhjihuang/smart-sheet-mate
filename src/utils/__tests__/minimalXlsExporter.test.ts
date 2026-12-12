@@ -204,4 +204,31 @@ describe("BIFF8 原文件最小修改导出", () => {
       "A4:N4",
     ]);
   });
+
+  it("BIFF8 追加行正确更新 DIMENSIONS 的 rwMac 且不破坏身份证号与百分比", async () => {
+    const templatePath = path.join(tempRoot, "append-biff8.xls");
+    const appendOutputPath = path.join(tempRoot, "append-biff8-output.xls");
+    const workbook = XLSX.utils.book_new();
+    const sheet = XLSX.utils.aoa_to_sheet([
+      ["身份证号", "比例", "编号"],
+      ["450881201111021717", 0.5, "00123"],
+    ]);
+    sheet.B2.z = "0%";
+    sheet.C2.z = "@";
+    XLSX.utils.book_append_sheet(workbook, sheet, "Sheet1");
+    XLSX.writeFile(workbook, templatePath, { bookType: "xls" });
+
+    await exportMinimalXls(templatePath, appendOutputPath, 0, [
+      { row: 3, column: 1, value: "450881201203040019", forceText: false },
+      { row: 3, column: 2, value: "85%", forceText: false },
+      { row: 3, column: 3, value: "00456", forceText: false },
+    ], undefined, [], true);
+
+    const outputWorkbook = XLSX.readFile(appendOutputPath, { raw: true });
+    const outputSheet = outputWorkbook.Sheets.Sheet1;
+    expect(outputSheet["!ref"]).toBe("A1:C3");
+    expect(outputSheet.A3.v).toBe("450881201203040019");
+    expect(outputSheet.B3.v).toBe(0.85);
+    expect(outputSheet.C3.v).toBe("00456");
+  });
 });

@@ -257,6 +257,15 @@ const precheck = async (plan: FillPlan): Promise<{
     if (key.startsWith('!')) continue;
     existingRows.add(XLSX.utils.decode_cell(key).r + 1);
   }
+  const mergedSlaveCells = new Set<string>();
+  for (const merge of worksheet['!merges'] ?? []) {
+    for (let row = merge.s.r; row <= merge.e.r; row += 1) {
+      for (let column = merge.s.c; column <= merge.e.c; column += 1) {
+        if (row === merge.s.r && column === merge.s.c) continue;
+        mergedSlaveCells.add(XLSX.utils.encode_cell({ r: row, c: column }));
+      }
+    }
+  }
 
   for (const write of plan.writes) {
     const address = XLSX.utils.encode_cell({ r: write.row - 1, c: write.column - 1 });
@@ -265,6 +274,11 @@ const precheck = async (plan: FillPlan): Promise<{
 
     const hasRecord = Object.prototype.hasOwnProperty.call(worksheet, address);
     const cell = worksheet[address] as XLSX.CellObject | undefined;
+    const hasFormula = hasRecord && Boolean(cell?.f);
+    if (mergedSlaveCells.has(address) || hasFormula) {
+      blocked.push({ ...write, reason: 'occupied' });
+      continue;
+    }
     const hasValue = hasRecord && cell?.v !== undefined && cell?.v !== null && String(cell.v).trim() !== '';
     if (hasValue) {
       if (plan.policy === 'overwrite') {

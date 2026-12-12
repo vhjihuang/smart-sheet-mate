@@ -88,6 +88,23 @@ describe("source row selection", () => {
     ]);
   });
 
+  it("备注列包含合计前缀时不应误删正常学生行", () => {
+    const rows = [
+      ["序号", "姓名", "备注"],
+      ["1", "张三", "合计参加活动3次"],
+      ["合计", "", "1"],
+    ];
+
+    const result = selectSourceRows(rows, {
+      dataRowStart: 1,
+      headerStart: 0,
+      headerEnd: 0,
+    });
+
+    expect(result.includedIndexes).toEqual([1]);
+    expect(result.skippedRows).toEqual([{ rowIndex: 2, rowNumber: 3, reason: "summary-row" }]);
+  });
+
   it("应识别标题行 + 表头行 + 编号辅助行 + 数据行的真实结构", () => {
     const rows = [
       ["某校学生台账"],

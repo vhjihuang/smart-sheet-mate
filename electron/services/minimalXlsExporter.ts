@@ -46,7 +46,17 @@ const RECORD = {
   DVAL: 0x01b2,
   DV: 0x01be,
   CONDFMT: 0x01b0,
+  WINDOW2: 0x023e,
 } as const;
+
+const POST_CELL_RECORDS = new Set<number>([
+  RECORD.WINDOW2,
+  RECORD.MERGEDCELLS,
+  RECORD.DVAL,
+  RECORD.DV,
+  RECORD.CONDFMT,
+  RECORD.EOF,
+]);
 
 const SINGLE_CELL_RECORDS = new Set<number>([
   RECORD.FORMULA,
@@ -394,7 +404,8 @@ const collectCompatibility = (
     pivotTableCount: paths.filter((entry) => entry.includes("pivot")).length,
     embeddedObjectCount: paths.filter((entry) => entry.includes("objectpool")).length,
     hiddenSheetCount: context.sheets.filter(({ state }) => state !== "visible").length,
-    protectedSheetCount: context.sheets.filter((_, index) => {
+    protectedSheetCount: context.sheets.filter((sheet, index) => {
+      if (sheet.type !== 0) return false;
       const range = sheetRange(context, index);
       return hasEnabledProtection(context.records, range.start, range.end);
     }).length,
@@ -448,6 +459,26 @@ export async function inspectMinimalXlsTemplate(
   };
 }
 
+const resolveNewCellStyle = (
+  cells: CellRecord[],
+  row: number,
+  column: number,
+): { xf: number; source: MinimalWriteTypeDecision["styleSource"] } => {
+  const sameColumn = cells
+    .filter((cell) => cell.column === column && cell.row < row)
+    .sort((left, right) => right.row - left.row)[0];
+  if (sameColumn) return { xf: sameColumn.xf, source: "column" };
+  const sameRow = cells
+    .filter((cell) => cell.row === row)
+    .sort((left, right) => left.column - right.column)[0];
+  if (sameRow) return { xf: sameRow.xf, source: "row" };
+  const anyInColumn = cells
+    .filter((cell) => cell.column === column)
+    .sort((left, right) => left.row - right.row)[0];
+  if (anyInColumn) return { xf: anyInColumn.xf, source: "column" };
+  return { xf: 15, source: "default" };
+};
+
 export async function inspectMinimalXlsWriteTypes(
   templatePath: string,
   sheetIndex: number,
@@ -466,12 +497,13 @@ export async function inspectMinimalXlsWriteTypes(
   return writes.map((write) => {
     const address = `${columnName(write.column)}${write.row}`;
     const cell = cellMap.get(address);
-    const format = cell
-      ? formatForXf(cell.xf, xfFormats, customFormats)
-      : { code: "", kind: "unknown" as const };
+    const style = cell
+      ? { xf: cell.xf, source: "cell" as const }
+      : resolveNewCellStyle(cells, write.row - 1, write.column - 1);
+    const format = formatForXf(style.xf, xfFormats, customFormats);
     return decideWriteType(address, write.value, write.forceText, {
       ...format,
-      source: cell ? "cell" : "default",
+      source: style.source,
     });
   });
 }
@@ -544,8 +576,9 @@ const makeDimensionRecord = (
   sourcePayload: Buffer,
   lastRowIndex: number,
 ): Buffer => {
-  const payload = sourcePayload.length >= 8 ? Buffer.from(sourcePayload) : Buffer.alloc(8);
-  payload.writeUInt16LE(Math.max(payload.readUInt16LE(2), lastRowIndex + 1), 2);
+  const payload = Buffer.alloc(Math.max(14, sourcePayload.length));
+  sourcePayload.copy(payload, 0);
+  payload.writeUInt32LE(Math.max(payload.readUInt32LE(4), lastRowIndex + 1), 4);
   return makeRecord(RECORD.DIMENSION, payload);
 };
 
@@ -636,10 +669,11 @@ const createSstCursor = (segments: Buffer[], startOffset: number) => {
     return Buffer.concat(parts);
   };
 
-  const readCharacters = (byteLength: number, expectedWidth: 1 | 2): CharRange[] | null => {
+  const readCharacters = (characterCount: number, initialWidth: 1 | 2): CharRange[] | null => {
     const ranges: CharRange[] = [];
-    let remaining = byteLength;
-    while (remaining > 0) {
+    let remainingCharacters = characterCount;
+    let currentWidth: 1 | 2 = initialWidth;
+    while (remainingCharacters > 0) {
       const buffer = segments[segmentIndex];
       if (!buffer) return null;
       const available = buffer.length - position;
@@ -647,14 +681,17 @@ const createSstCursor = (segments: Buffer[], startOffset: number) => {
         segmentIndex += 1;
         if (!segments[segmentIndex]) return null;
         const option = segments[segmentIndex][0];
-        if ((option === 1 ? 2 : 1) !== expectedWidth) return null;
+        currentWidth = (option & 1) === 1 ? 2 : 1;
         position = 1;
         continue;
       }
-      const take = Math.min(available, remaining);
-      ranges.push({ buffer, start: position, end: position + take });
-      position += take;
-      remaining -= take;
+      const availableCharacters = Math.floor(available / currentWidth);
+      if (availableCharacters <= 0) return null;
+      const takeCharacters = Math.min(availableCharacters, remainingCharacters);
+      const takeBytes = takeCharacters * currentWidth;
+      ranges.push({ buffer, start: position, end: position + takeBytes });
+      position += takeBytes;
+      remainingCharacters -= takeCharacters;
     }
     return ranges;
   };
@@ -695,7 +732,7 @@ const createSstCursor = (segments: Buffer[], startOffset: number) => {
       extendedSize = extended.readUInt32LE(0);
     }
     const width: 1 | 2 = flags & 0x01 ? 2 : 1;
-    const ranges = readCharacters(characterCount * width, width);
+    const ranges = readCharacters(characterCount, width);
     if (!ranges) return null;
     if (richRuns > 0 && !skipBytes(richRuns * 4)) return null;
     if (extendedSize > 0 && !skipBytes(extendedSize)) return null;
@@ -822,20 +859,9 @@ export async function exportMinimalXls(
   );
   const decisionMap = new Map(decisions.map((decision) => [decision.address, decision]));
 
-  const xfForNewCell = (row: number, column: number): number => {
-    const sameColumn = cells
-      .filter((cell) => cell.column === column && cell.row < row)
-      .sort((left, right) => right.row - left.row)[0];
-    if (sameColumn) return sameColumn.xf;
-    const sameRow = cells
-      .filter((cell) => cell.row === row)
-      .sort((left, right) => left.column - right.column)[0];
-    if (sameRow) return sameRow.xf;
-    const anyInColumn = cells
-      .filter((cell) => cell.column === column)
-      .sort((left, right) => left.row - right.row)[0];
-    return anyInColumn ? anyInColumn.xf : 15;
-  };
+  const xfForNewCell = (row: number, column: number): number => (
+    resolveNewCellStyle(cells, row, column).xf
+  );
 
   const recordFirstCell = (record: BiffRecord): { row: number; column: number } | undefined => {
     const single = getSingleCell(record);
@@ -846,31 +872,11 @@ export async function exportMinimalXls(
     return undefined;
   };
 
-  const decisionForNewCell = (row: number, column: number): MinimalWriteTypeDecision => {
-    const address = cellAddress(row, column);
-    const write = targets.get(address);
-    const ref = cells
-      .filter((cell) => cell.column === column && cell.row < row)
-      .sort((left, right) => right.row - left.row)[0];
-    const refDecision = ref ? decisionMap.get(cellAddress(ref.row, ref.column)) : undefined;
-    if (refDecision && refDecision.writeAs === "number" && write) {
-      const ownValue = Number(write.value.trim());
-      if (!Number.isNaN(ownValue)) return { ...refDecision, address, numberValue: String(ownValue) };
-    }
-    if (refDecision && write) return { ...refDecision, address, numberValue: undefined };
-    const numeric = !!write && !write.forceText && /^-?\d+(\.\d+)?$/.test(write.value.trim());
-    return {
-      address,
-      writeAs: numeric ? "number" : "text",
-      numberValue: numeric ? Number(write?.value.trim()) : undefined,
-    } as MinimalWriteTypeDecision;
-  };
-
-  const replacementFor = (row: number, column: number, xf: number, isNew = false): Buffer => {
+  const replacementFor = (row: number, column: number, xf: number): Buffer => {
     const address = cellAddress(row, column);
     const write = targets.get(address);
     if (!write) return makeBlank(row, column, xf);
-    const decision = isNew ? decisionForNewCell(row, column) : decisionMap.get(address);
+    const decision = decisionMap.get(address);
     if (!decision || write.value === "") return makeBlank(row, column, xf);
     if (decision.writeAs === "number" && decision.numberValue !== undefined) {
       return makeNumber(row, column, xf, Number(decision.numberValue));
@@ -881,7 +887,7 @@ export async function exportMinimalXls(
   const outputRecords: Buffer[] = [];
   let missingIndex = 0;
   const pushMissingCell = (item: { row: number; column: number }) => {
-    outputRecords.push(replacementFor(item.row, item.column, xfForNewCell(item.row, item.column), true));
+    outputRecords.push(replacementFor(item.row, item.column, xfForNewCell(item.row, item.column)));
   };
   const flushMissingBefore = (row: number, column: number) => {
     while (missingIndex < missingCells.length) {
@@ -922,7 +928,7 @@ export async function exportMinimalXls(
         appendCells
           .filter((cell) => cell.row === row)
           .forEach((cell) => {
-            records.push(replacementFor(row, cell.column, xfForNewCell(row, cell.column), true));
+            records.push(replacementFor(row, cell.column, xfForNewCell(row, cell.column)));
           });
       });
     return records;
@@ -937,7 +943,7 @@ export async function exportMinimalXls(
     } else if (record.offset >= end) {
       flushAllMissing();
     }
-    if (inTargetSheet && record.id === RECORD.EOF && !appendBlockInserted) {
+    if (inTargetSheet && POST_CELL_RECORDS.has(record.id) && !appendBlockInserted) {
       flushAllMissing();
       if (appendCells.length > 0) outputRecords.push(...buildAppendRecords());
       appendBlockInserted = true;
@@ -1050,13 +1056,10 @@ export async function exportMinimalXls(
     });
   }
 
-  const newAddresses = new Set(createdCells.map((item) => item.address));
   const outputSheet = outputWorkbook.Sheets[outputWorkbook.SheetNames[sheetIndex]];
   writes.forEach((write) => {
     const address = `${columnName(write.column)}${write.row}`;
-    const decision = newAddresses.has(address)
-      ? decisionForNewCell(write.row - 1, write.column - 1)
-      : decisionMap.get(address);
+    const decision = decisionMap.get(address);
     const actual = outputSheet[address]?.v ?? "";
     const expected = decision?.writeAs === "number" && decision.numberValue !== undefined
       ? Number(decision.numberValue)

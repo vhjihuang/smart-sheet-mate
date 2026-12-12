@@ -428,7 +428,6 @@ export const buildMinimalCellWrites = (
         column: Number(match[1]) + 1,
         value: aggregateValues(values, rule.slotConfig),
         forceText: rule.forceText,
-        overwrite: rule.mappings.some((node) => node.value != null || node.sequence),
       });
     });
   });
@@ -737,9 +736,10 @@ export async function inspectExportPlan(payload: ExportPayload): Promise<ExportP
     const effectiveCapacity = canAppendRows
       ? Math.max(safeCapacity.capacity, writeEndRow - writeStartRow + 1)
       : safeCapacity.capacity;
+    const formatInspectionRows = Math.max(effectiveCapacity, sourceDataRows.length);
     const formatInspectionWrites = buildFormatInspectionWrites(
       writeStartRow,
-      effectiveCapacity,
+      formatInspectionRows,
       mappedColumnIndexes,
     );
     const columnFormatDecisions = templateExtension === ".xlsx"

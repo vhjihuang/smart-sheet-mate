@@ -55,7 +55,10 @@ function processMergedCells(ws: XLSX.WorkSheet): void {
       for (let c = merge.s.c; c <= merge.e.c; c++) {
         if (r === merge.s.r && c === merge.s.c) continue;
         const addr = XLSX.utils.encode_cell({ r, c });
-        ws[addr] = { v: originValue, t: originType };
+        const copiedCell: XLSX.CellObject = { v: originValue, t: originType };
+        if (originCell?.w !== undefined) copiedCell.w = originCell.w;
+        if (originCell?.z !== undefined) copiedCell.z = originCell.z;
+        ws[addr] = copiedCell;
       }
     }
   }

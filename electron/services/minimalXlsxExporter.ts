@@ -359,6 +359,8 @@ const shouldWriteGeneralAsNumber = (value: string): boolean => {
 
 const isLongDigitIdentifier = (value: string): boolean => /^\d{11,}$/.test(value.trim());
 
+const isLeadingZeroCode = (value: string): boolean => /^-?0\d+$/.test(value.trim());
+
 export const decideWriteType = (
   address: string,
   value: string,
@@ -375,7 +377,7 @@ export const decideWriteType = (
     formatCode: format.code,
     styleSource: format.source,
   };
-  if (forceText || format.kind === "text" || isLongDigitIdentifier(value)) {
+  if (forceText || format.kind === "text" || isLongDigitIdentifier(value) || isLeadingZeroCode(value)) {
     return { ...base, writeAs: "text" };
   }
 
@@ -540,6 +542,23 @@ const extendDimension = (xml: string, maxRow: number): string => xml.replace(
   },
 );
 
+const buildMissingCellSkeleton = (
+  address: string,
+  rowOpenTag: string,
+  column: number,
+  context: WorksheetStyleContext,
+): string => {
+  const inherited = context.lastCellByColumn.get(column);
+  const inheritedStyle = inherited ? getAttribute(inherited, "s") : undefined;
+  const columnStyle = context.columnStyles
+    .find((style) => column >= style.min && column <= style.max)?.styleIndex;
+  const rowStyle = getAttribute(rowOpenTag, "s");
+  const styleIndex = inheritedStyle ?? (columnStyle !== undefined ? String(columnStyle) : rowStyle);
+  return styleIndex === undefined
+    ? `<c r="${address}"/>`
+    : `<c r="${address}" s="${styleIndex}"/>`;
+};
+
 const patchRow = (
   rowXml: string,
   writes: MinimalCellWrite[],
@@ -568,15 +587,7 @@ const patchRow = (
       continue;
     }
 
-    const inherited = context.lastCellByColumn.get(write.column);
-    const inheritedStyle = inherited ? getAttribute(inherited, "s") : undefined;
-    const columnStyle = context.columnStyles
-      .find((style) => write.column >= style.min && write.column <= style.max)?.styleIndex;
-    const rowStyle = getAttribute(rowOpenTag, "s");
-    const styleIndex = inheritedStyle ?? (columnStyle !== undefined ? String(columnStyle) : rowStyle);
-    const skeleton = styleIndex === undefined
-      ? `<c r="${address}/>`
-      : `<c r="${address}" s="${styleIndex}"/>`;
+    const skeleton = buildMissingCellSkeleton(address, rowOpenTag, write.column, context);
     const decision = decideWriteType(
       address,
       write.value,
@@ -669,18 +680,22 @@ const collectWriteTypeDecisions = (
     lastCellByColumn: new Map<number, string>(),
     overwrite: new Set<string>(),
   };
-  const lastFormatByColumn = new Map<number, ReturnType<typeof resolveNumberFormat>>();
+  const rowOpenTagByNumber = new Map<number, string>();
 
   for (const rowXml of worksheetXml.match(/<row\b[^>]*?(?:\/>|>[\s\S]*?<\/row>)/g) ?? []) {
     const rowOpenTag = rowXml.match(/^<row\b[^>]*\/?\s*>/)?.[0];
     if (!rowOpenTag) continue;
+    const rowNumber = Number(getAttribute(rowOpenTag, "r"));
+    if (Number.isInteger(rowNumber) && rowNumber > 0) {
+      rowOpenTagByNumber.set(rowNumber, rowOpenTag);
+    }
     for (const cellXml of rowXml.match(/<c\b[^>]*?(?:\/>|>[\s\S]*?<\/c>)/g) ?? []) {
       const address = getAttribute(cellXml, "r")?.toUpperCase();
       if (!address) continue;
+      context.lastCellByColumn.set(columnIndexOfAddress(address), cellXml);
       const write = writesByAddress.get(address);
       if (!write) continue;
       const format = resolveNumberFormat(cellXml, rowOpenTag, write.column, context);
-      lastFormatByColumn.set(write.column, format);
       decisions.push(decideWriteType(address, write.value, write.forceText, format));
     }
   }
@@ -689,8 +704,9 @@ const collectWriteTypeDecisions = (
   for (const write of writes) {
     const address = `${columnName(write.column)}${write.row}`;
     if (decided.has(address)) continue;
-    const format = lastFormatByColumn.get(write.column)
-      ?? resolveNumberFormat(`<c r="${address}"/>`, `<row r="${write.row}">`, write.column, context);
+    const rowOpenTag = rowOpenTagByNumber.get(write.row) ?? `<row r="${write.row}">`;
+    const skeleton = buildMissingCellSkeleton(address, rowOpenTag, write.column, context);
+    const format = resolveNumberFormat(skeleton, rowOpenTag, write.column, context);
     decisions.push(decideWriteType(address, write.value, write.forceText, format));
   }
 
@@ -892,6 +908,18 @@ const stripRows = (xml: string, rows: Set<number>): string => {
   ));
 };
 
+const stripCells = (xml: string, addresses: Set<string>): string => {
+  if (addresses.size === 0) return xml;
+  return xml.replace(/<c\b[^>]*?(?:\/>|>[\s\S]*?<\/c>)/g, (cellXml) => {
+    const address = getAttribute(cellXml, "r")?.toUpperCase();
+    return address && addresses.has(address) ? "" : cellXml;
+  });
+};
+
+const normalizeEmptyRows = (xml: string): string => (
+  xml.replace(/<row\b([^>]*?)\s*\/>/g, "<row$1></row>")
+);
+
 const normalizeDimensionTag = (xml: string): string => (
   xml.replace(/<dimension\b[^>]*\/>/, "<dimension/>")
 );
@@ -912,8 +940,9 @@ const collectSharedStringIndexes = (worksheetXml: string): number[] | null => {
     const openTag = cellXml.match(/^<c\b[^>]*\/?\s*>/)?.[0];
     if (!openTag || getAttribute(openTag, "t") !== "s") continue;
     const rawIndex = cellXml.match(/<v\b[^>]*>([\s\S]*?)<\/v>/)?.[1]?.trim();
+    if (rawIndex === undefined || rawIndex === "") continue;
     const index = Number(rawIndex);
-    if (rawIndex === undefined || !Number.isInteger(index) || index < 0) return null;
+    if (!Number.isInteger(index) || index < 0) return null;
     indexes.push(index);
   }
   return indexes;
@@ -996,6 +1025,56 @@ const assertSharedStringsScrubbed = async (
   });
 };
 
+const verifyWrittenCellValues = (
+  afterWorksheet: string,
+  writes: MinimalCellWrite[],
+  decisionsByAddress: Map<string, MinimalWriteTypeDecision>,
+): void => {
+  const afterCells = new Map<string, string>();
+  for (const cellXml of afterWorksheet.match(/<c\b[^>]*?(?:\/>|>[\s\S]*?<\/c>)/g) ?? []) {
+    const address = getAttribute(cellXml, "r")?.toUpperCase();
+    if (address) afterCells.set(address, cellXml);
+  }
+  for (const write of writes) {
+    const address = `${columnName(write.column)}${write.row}`.toUpperCase();
+    const cellXml = afterCells.get(address);
+    const decision = decisionsByAddress.get(address);
+    if (!cellXml || !decision) {
+      throw new Error(`导出后目标单元格 ${address} 的值或类型核对失败，已停止保存`);
+    }
+    const openTag = cellXml.match(/^<c\b[^>]*\/?\s*>/)?.[0] ?? "";
+    const cellType = getAttribute(openTag, "t");
+    if (decision.writeAs === "number" && decision.numberValue !== undefined) {
+      const actualValue = cellXml.match(/<v\b[^>]*>([\s\S]*?)<\/v>/)?.[1]?.trim();
+      if (
+        cellType === "inlineStr"
+        || cellType === "s"
+        || cellType === "str"
+        || actualValue === undefined
+        || Number(actualValue) !== Number(decision.numberValue)
+      ) {
+        throw new Error(`导出后目标单元格 ${address} 的数值核对失败，已停止保存`);
+      }
+      continue;
+    }
+    if (write.value === "") {
+      if (cellHasContent(cellXml)) {
+        throw new Error(`导出后目标单元格 ${address} 的空值核对失败，已停止保存`);
+      }
+      continue;
+    }
+    const inlineString = cellXml.match(/<is\b[^>]*>([\s\S]*?)<\/is>/)?.[1];
+    const actualText = inlineString === undefined
+      ? undefined
+      : [...inlineString.matchAll(/<t\b[^>]*>([\s\S]*?)<\/t>/g)]
+        .map((match) => decodeXml(match[1].replace(/<[^>]+>/g, "")))
+        .join("");
+    if (cellType !== "inlineStr" || actualText !== write.value) {
+      throw new Error(`导出后目标单元格 ${address} 的文本核对失败，已停止保存`);
+    }
+  }
+};
+
 const verifyPreservation = async (
   originalZip: JSZip,
   outputZip: JSZip,
@@ -1004,6 +1083,9 @@ const verifyPreservation = async (
   targetAddresses: Set<string>,
   createdRows: Set<number> = new Set(),
   scrubbedSharedStringIndexes: Set<number> = new Set(),
+  createdCellsInExistingRows: Set<string> = new Set(),
+  writes: MinimalCellWrite[] = [],
+  decisionsByAddress: Map<string, MinimalWriteTypeDecision> = new Map(),
 ): Promise<void> => {
   const afterSnapshot = await createSnapshot(outputZip);
   assertEqualArrays(beforeSnapshot.entryNames, afterSnapshot.entryNames, "文件结构");
@@ -1037,24 +1119,36 @@ const verifyPreservation = async (
   }
   const normalizedBeforeWorksheet = normalizeTargetCellValues(beforeWorksheet, targetAddresses);
   const normalizedAfterWorksheet = normalizeTargetCellValues(afterWorksheet, targetAddresses);
-  const requiredAddresses = [...targetAddresses].filter((address) => (
-    !createdRows.has(rowNumberOf(address))
+  const requiredBeforeAddresses = [...targetAddresses].filter((address) => (
+    !createdRows.has(rowNumberOf(address)) && !createdCellsInExistingRows.has(address)
   ));
-  const everyTargetMatched = requiredAddresses.every((address) => (
+  const everyBeforeMatched = requiredBeforeAddresses.every((address) => (
     normalizedBeforeWorksheet.matchedAddresses.has(address)
-      && normalizedAfterWorksheet.matchedAddresses.has(address)
   ));
-  if (!everyTargetMatched) {
+  const everyAfterMatched = [...targetAddresses].every((address) => (
+    normalizedAfterWorksheet.matchedAddresses.has(address)
+  ));
+  if (!everyBeforeMatched || !everyAfterMatched) {
     throw new Error("导出后无法逐项核对全部目标单元格，已停止保存");
   }
-  const comparableBefore = normalizeDimensionTag(
-    stripRows(normalizedBeforeWorksheet.xml, createdRows),
+  const comparableBefore = normalizeEmptyRows(
+    normalizeDimensionTag(
+      stripRows(normalizedBeforeWorksheet.xml, createdRows),
+    ),
   );
-  const comparableAfter = normalizeDimensionTag(
-    stripRows(normalizedAfterWorksheet.xml, createdRows),
+  const comparableAfter = normalizeEmptyRows(
+    normalizeDimensionTag(
+      stripCells(
+        stripRows(normalizedAfterWorksheet.xml, createdRows),
+        createdCellsInExistingRows,
+      ),
+    ),
   );
   if (comparableBefore !== comparableAfter) {
     throw new Error("导出后目标工作表发生了写入区域之外的变化，已停止保存");
+  }
+  if (writes.length > 0 && decisionsByAddress.size > 0) {
+    verifyWrittenCellValues(afterWorksheet, writes, decisionsByAddress);
   }
   await assertSharedStringsScrubbed(originalZip, outputZip, scrubbedSharedStringIndexes);
 };
@@ -1165,10 +1259,25 @@ export async function exportMinimalXlsx(
       .map((rowXml) => Number(getAttribute(rowXml, "r")))
       .filter((rowNumber) => Number.isInteger(rowNumber) && rowNumber > 0),
   );
+  const existingCellAddresses = new Set(
+    (worksheetXml.match(/<c\b[^>]*?(?:\/>|>)/g) ?? [])
+      .map((cellXml) => getAttribute(cellXml, "r")?.toUpperCase())
+      .filter((address): address is string => Boolean(address)),
+  );
   const createdRows = new Set(
     allowAppendRows
       ? writes.map(({ row }) => row).filter((row) => !existingRows.has(row))
       : [],
+  );
+  const createdCellsInExistingRows = new Set(
+    writes
+      .filter(({ row }) => existingRows.has(row))
+      .map(({ row, column }) => `${columnName(column)}${row}`.toUpperCase())
+      .filter((address) => !existingCellAddresses.has(address)),
+  );
+  const decisionsByAddress = new Map(
+    collectWriteTypeDecisions(worksheetXml, writes, catalog)
+      .map((decision) => [decision.address.toUpperCase(), decision]),
   );
   outputZip.file(
     target.path,
@@ -1203,6 +1312,9 @@ export async function exportMinimalXlsx(
     targetAddresses,
     createdRows,
     scrubbedSharedStringIndexes,
+    createdCellsInExistingRows,
+    writes,
+    decisionsByAddress,
   );
   await fs.promises.writeFile(outputPath, outputBuffer);
   const verifiedComponentCount = beforeSnapshot.entryNames.filter((entryName) => (

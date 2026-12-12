@@ -186,11 +186,12 @@ export function applyStep(value: string | number | null | undefined, step: Share
         return strValue + (params.text || "");
 
       case "ID_MASK": {
-        const keepStart = params.keepStart ?? 6;
-        const keepEnd = params.keepEnd ?? 4;
+        const keepStart = Math.max(0, params.keepStart ?? 6);
+        const keepEnd = Math.max(0, params.keepEnd ?? 4);
         if (strValue.length <= keepStart + keepEnd) return strValue;
         const masked = "*".repeat(Math.max(0, strValue.length - keepStart - keepEnd));
-        return strValue.slice(0, keepStart) + masked + strValue.slice(-keepEnd);
+        const suffix = keepEnd > 0 ? strValue.slice(-keepEnd) : "";
+        return strValue.slice(0, keepStart) + masked + suffix;
       }
 
       case "SCORE_GRADE": {
@@ -254,25 +255,92 @@ export function applyStep(value: string | number | null | undefined, step: Share
   }
 }
 
+function buildValidLocalDate(
+  year: number,
+  month: number,
+  day: number,
+  hours = 0,
+  minutes = 0,
+  seconds = 0,
+): Date | null {
+  if (
+    !Number.isInteger(year)
+    || !Number.isInteger(month)
+    || !Number.isInteger(day)
+    || year < 1900
+    || month < 1
+    || month > 12
+    || day < 1
+    || day > 31
+    || hours < 0
+    || hours > 23
+    || minutes < 0
+    || minutes > 59
+    || seconds < 0
+    || seconds > 59
+  ) {
+    return null;
+  }
+  const candidate = new Date(year, month - 1, day, hours, minutes, seconds);
+  if (
+    Number.isNaN(candidate.getTime())
+    || candidate.getFullYear() !== year
+    || candidate.getMonth() !== month - 1
+    || candidate.getDate() !== day
+  ) {
+    return null;
+  }
+  return candidate;
+}
+
 function applyDateFormat(value: string, toFormat: string): string {
   let date: Date | null = null;
-  if (/^\d+$/.test(value) && value.length <= 5) {
-    date = new Date((parseInt(value, 10) - 25569) * 86400 * 1000);
-  }
-  if ((!date || Number.isNaN(date.getTime())) && /^\d{8}$/.test(value)) {
-    const year = parseInt(value.slice(0, 4), 10);
-    const month = parseInt(value.slice(4, 6), 10);
-    const day = parseInt(value.slice(6, 8), 10);
-    if (year >= 1900 && month >= 1 && month <= 12 && day >= 1 && day <= 31) {
-      date = new Date(year, month - 1, day);
+  const serial = Number(value);
+  const isFourDigitYear = value.length === 4 && serial >= 1900 && serial <= 2099;
+  if (/^\d+$/.test(value) && value.length <= 5 && !isFourDigitYear) {
+    const utcDate = new Date((parseInt(value, 10) - 25569) * 86400 * 1000);
+    if (!Number.isNaN(utcDate.getTime())) {
+      date = new Date(
+        utcDate.getUTCFullYear(),
+        utcDate.getUTCMonth(),
+        utcDate.getUTCDate(),
+        utcDate.getUTCHours(),
+        utcDate.getUTCMinutes(),
+        utcDate.getUTCSeconds(),
+      );
     }
   }
-  if (!date || Number.isNaN(date.getTime())) {
-    const cnMatch = value.match(/^(\d{4})年(\d{1,2})月(\d{1,2})日?$/);
-    if (cnMatch) date = new Date(parseInt(cnMatch[1], 10), parseInt(cnMatch[2], 10) - 1, parseInt(cnMatch[3], 10));
+  if (!date && /^\d{8}$/.test(value)) {
+    date = buildValidLocalDate(
+      parseInt(value.slice(0, 4), 10),
+      parseInt(value.slice(4, 6), 10),
+      parseInt(value.slice(6, 8), 10),
+    );
   }
-  if (!date || Number.isNaN(date.getTime())) {
-    date = new Date(value.replace(/\./g, "-").replace(/\//g, "-"));
+  if (!date) {
+    const cnMatch = value.match(/^(\d{4})年(\d{1,2})月(\d{1,2})日?$/);
+    if (cnMatch) {
+      date = buildValidLocalDate(
+        parseInt(cnMatch[1], 10),
+        parseInt(cnMatch[2], 10),
+        parseInt(cnMatch[3], 10),
+      );
+    }
+  }
+  if (!date) {
+    const separatedMatch = value.match(
+      /^(\d{4})[-./](\d{1,2})[-./](\d{1,2})(?:[T\s](\d{1,2}):(\d{1,2})(?::(\d{1,2}))?)?$/,
+    );
+    if (separatedMatch) {
+      date = buildValidLocalDate(
+        parseInt(separatedMatch[1], 10),
+        parseInt(separatedMatch[2], 10),
+        parseInt(separatedMatch[3], 10),
+        separatedMatch[4] ? parseInt(separatedMatch[4], 10) : 0,
+        separatedMatch[5] ? parseInt(separatedMatch[5], 10) : 0,
+        separatedMatch[6] ? parseInt(separatedMatch[6], 10) : 0,
+      );
+    }
   }
   if (!date || Number.isNaN(date.getTime())) return value;
 

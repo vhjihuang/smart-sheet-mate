@@ -101,8 +101,16 @@ const looksLikeNumberingHelper = (row: readonly (string | null | undefined)[]): 
 
 const looksLikeSummaryRow = (row: readonly (string | null | undefined)[]): boolean => {
   const values = rawValues(row);
-  if (values.length === 0) return false;
-  return values.some((value) => SUMMARY_PREFIXES.some((prefix) => value.startsWith(prefix)));
+  const firstValue = values.find((value) => value !== "");
+  if (!firstValue) return false;
+  return SUMMARY_PREFIXES.some((prefix) => (
+    firstValue === prefix
+    || firstValue.startsWith(`${prefix}:`)
+    || firstValue.startsWith(`${prefix}：`)
+    || firstValue.startsWith(`${prefix} `)
+    || firstValue.startsWith(`${prefix}（`)
+    || firstValue.startsWith(`${prefix}(`)
+  ));
 };
 
 const looksLikePossibleNote = (row: readonly string[]): boolean => {

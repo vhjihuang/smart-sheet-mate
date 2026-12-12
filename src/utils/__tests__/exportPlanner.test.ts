@@ -763,12 +763,12 @@ describe("固定值与序号映射", () => {
     const writes = buildMinimalCellWrites([["张三"], ["李四"]], rules, 4, 4);
 
     expect(writes).toEqual([
-      { row: 4, column: 1, value: "1", forceText: false, overwrite: true },
-      { row: 4, column: 2, value: "汉族", forceText: false, overwrite: true },
-      { row: 4, column: 3, value: "张三", forceText: false, overwrite: false },
-      { row: 5, column: 1, value: "2", forceText: false, overwrite: true },
-      { row: 5, column: 2, value: "汉族", forceText: false, overwrite: true },
-      { row: 5, column: 3, value: "李四", forceText: false, overwrite: false },
+      { row: 4, column: 1, value: "1", forceText: false },
+      { row: 4, column: 2, value: "汉族", forceText: false },
+      { row: 4, column: 3, value: "张三", forceText: false },
+      { row: 5, column: 1, value: "2", forceText: false },
+      { row: 5, column: 2, value: "汉族", forceText: false },
+      { row: 5, column: 3, value: "李四", forceText: false },
     ]);
   });
 
@@ -789,7 +789,7 @@ describe("固定值与序号映射", () => {
     const writes = buildMinimalCellWrites([["450881201111021717"]], rules, 1);
 
     expect(writes).toEqual([
-      { row: 1, column: 1, value: "G450881201111021717", forceText: false, overwrite: false },
+      { row: 1, column: 1, value: "G450881201111021717", forceText: false },
     ]);
   });
 });

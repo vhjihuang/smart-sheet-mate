@@ -339,4 +339,41 @@ describe("OOXML 原文件最小修改导出", () => {
       expect.objectContaining({ address: "B2", writeAs: "text" }),
     ]);
   });
+
+  it("已有行补建无样式单元格时生成合法 XML 并通过保真校验", async () => {
+    const sparsePath = path.join(tempRoot, "sparse-unstyled.xlsx");
+    const sparseOutputPath = path.join(tempRoot, "sparse-unstyled-output.xlsx");
+    const workbook = new ExcelJS.Workbook();
+    const sheet = workbook.addWorksheet("数据");
+    sheet.getCell("A1").value = "姓名";
+    sheet.getCell("A2").value = "张三";
+    await workbook.xlsx.writeFile(sparsePath);
+
+    await exportMinimalXlsx(sparsePath, sparseOutputPath, 0, [
+      { row: 2, column: 2, value: "99", forceText: false },
+    ]);
+
+    const sheetXml = await readEntry(sparseOutputPath, "xl/worksheets/sheet1.xml");
+    expect(sheetXml).toContain('<c r="B2"><v>99</v></c>');
+    const outputWorkbook = new ExcelJS.Workbook();
+    await outputWorkbook.xlsx.readFile(sparseOutputPath);
+    expect(outputWorkbook.getWorksheet("数据")?.getCell("B2").value).toBe(99);
+  });
+
+  it("前导零编码即使在数值格式列中也按文本写入", async () => {
+    const decisions = await inspectMinimalXlsxWriteTypes(typeTemplatePath, 0, [
+      { row: 2, column: 2, value: "00123", forceText: false },
+    ]);
+
+    expect(decisions).toEqual([
+      expect.objectContaining({ address: "B2", writeAs: "text" }),
+    ]);
+
+    const leadingZeroOut = path.join(tempRoot, "leading-zero-out.xlsx");
+    await exportMinimalXlsx(typeTemplatePath, leadingZeroOut, 0, [
+      { row: 2, column: 2, value: "00123", forceText: false },
+    ]);
+    const sheetXml = await readEntry(leadingZeroOut, "xl/worksheets/sheet1.xml");
+    expect(sheetXml).toContain('t="inlineStr"><is><t>00123</t></is></c>');
+  });
 });
