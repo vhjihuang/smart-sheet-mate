@@ -5,6 +5,7 @@ import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { PageHeader } from "@/components/PageHeader";
 import { baseName, formatTime } from "@/utils/format";
 import { taskStatusMeta } from "@/utils/taskStatus";
+import { showToast } from "@/utils/toast";
 import type { TaskView } from "@/types";
 
 interface TaskListPageProps {
@@ -53,16 +54,23 @@ export const TaskListPage = ({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
+  const loadRequestIdRef = useRef(0);
+
   const load = useCallback(async () => {
+    const requestId = ++loadRequestIdRef.current;
     setLoading(true);
     setError(null);
     try {
       const result = (await window.electronAPI?.Task_List?.({ limit: 200 })) as TaskView[] | undefined;
+      if (loadRequestIdRef.current !== requestId) return;
       setTasks(Array.isArray(result) ? result : []);
     } catch (loadError) {
+      if (loadRequestIdRef.current !== requestId) return;
       setError(loadError instanceof Error ? loadError.message : String(loadError));
     } finally {
-      setLoading(false);
+      if (loadRequestIdRef.current === requestId) {
+        setLoading(false);
+      }
     }
   }, []);
 
@@ -82,6 +90,9 @@ export const TaskListPage = ({
         return;
       }
       setTasks((prev) => prev.filter((item) => item.id !== task.id));
+      if (result.warning) {
+        showToast("info", result.warning);
+      }
       onTaskDeleted?.(task.id);
     } catch (deleteError) {
       setError(deleteError instanceof Error ? deleteError.message : String(deleteError));
@@ -188,7 +199,7 @@ export const TaskListPage = ({
             )}
           </div>
         ) : (
-          <div className="overflow-hidden rounded-xl border border-gray-200 bg-white">
+          <div className="overflow-visible rounded-xl border border-gray-200 bg-white">
             <table className="w-full border-collapse text-left text-xs">
               <thead className="bg-gray-50 text-gray-500">
                 <tr>

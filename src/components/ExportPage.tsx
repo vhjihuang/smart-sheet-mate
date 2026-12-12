@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { AlertTriangle, ArrowLeft, Check, Download, FolderOpen, Loader2, RefreshCw, RotateCcw, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
@@ -33,8 +33,10 @@ export const ExportPage = ({ taskId, onBack, onOpenMatch, onTaskChanged }: Expor
   const [notice, setNotice] = useState<string | null>(null);
   const [lastOutputPath, setLastOutputPath] = useState<string | null>(null);
   const [restoreOpen, setRestoreOpen] = useState(false);
+  const loadRequestIdRef = useRef(0);
 
   const load = useCallback(async () => {
+    const requestId = ++loadRequestIdRef.current;
     if (!taskId) {
       setDetail(null);
       setWorkspace(null);
@@ -49,6 +51,7 @@ export const ExportPage = ({ taskId, onBack, onOpenMatch, onTaskChanged }: Expor
         window.electronAPI?.Task_Workspace?.({ taskId }),
         window.electronAPI?.Task_ListWorkingCopyBackups?.({ taskId }),
       ]);
+      if (loadRequestIdRef.current !== requestId) return;
       setDetail((taskDetail as TaskDetailView | undefined) ?? null);
       setWorkspace((taskWorkspace as WorkspaceInfoView | undefined) ?? null);
       const nextBackups = Array.isArray(backupList) ? backupList as WorkingCopyBackup[] : [];
@@ -57,10 +60,19 @@ export const ExportPage = ({ taskId, onBack, onOpenMatch, onTaskChanged }: Expor
         nextBackups.some((backup) => backup.path === previous) ? previous : (nextBackups[0]?.path ?? "")
       ));
     } catch (loadError) {
+      if (loadRequestIdRef.current !== requestId) return;
       setError(loadError instanceof Error ? loadError.message : String(loadError));
     } finally {
-      setLoading(false);
+      if (loadRequestIdRef.current === requestId) {
+        setLoading(false);
+      }
     }
+  }, [taskId]);
+
+  useEffect(() => {
+    setLastOutputPath(null);
+    setNotice(null);
+    setError(null);
   }, [taskId]);
 
   useEffect(() => {
@@ -105,6 +117,7 @@ export const ExportPage = ({ taskId, onBack, onOpenMatch, onTaskChanged }: Expor
         setError(result?.error ?? "恢复失败");
         return;
       }
+      setLastOutputPath(null);
       setNotice(result.message ?? "已恢复备份");
       onTaskChanged?.();
       void load();
@@ -129,6 +142,7 @@ export const ExportPage = ({ taskId, onBack, onOpenMatch, onTaskChanged }: Expor
         setError(result?.error ?? "标记失败");
         return;
       }
+      setLastOutputPath(null);
       setNotice("已标记为处理完成");
       void load();
     } catch (resolveError) {
@@ -313,7 +327,7 @@ export const ExportPage = ({ taskId, onBack, onOpenMatch, onTaskChanged }: Expor
               {audit.length === 0 && <li className="text-gray-500">还没有操作记录</li>}
             </ul>
             <div className="mt-4 truncate border-t pt-3 text-xs text-gray-400" title={task?.outputPath ?? undefined}>
-              导出文件：{baseName(task?.outputPath ?? null)}
+              导出文件：{baseName(task?.outputPath ?? null, "未生成")}
             </div>
           </section>
         </div>

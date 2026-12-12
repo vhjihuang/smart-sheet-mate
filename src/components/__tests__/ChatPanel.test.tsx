@@ -92,4 +92,21 @@ describe("ChatPanel", () => {
       expect(window.electronAPI?.Chat_Reset).toHaveBeenCalledWith({ sessionId: expect.any(String) });
     });
   });
+
+  it("忽略其他 sessionId 的 chat:event，不串流也不提前解除 busy", async () => {
+    render(<ChatPanel />);
+    const textarea = screen.getByPlaceholderText("描述要做的事，Enter 发送，Shift+Enter 换行");
+
+    fireEvent.change(textarea, { target: { value: "整理学生名单" } });
+    fireEvent.keyDown(textarea, { key: "Enter" });
+    await waitFor(() => {
+      expect(window.electronAPI?.Chat_Send).toHaveBeenCalledTimes(1);
+    });
+
+    act(() => eventHandler?.({ sessionId: "other-session", type: "text-delta", text: "串流内容" }));
+    act(() => eventHandler?.({ sessionId: "other-session", type: "done" }));
+
+    expect(screen.queryByText("串流内容")).toBeNull();
+    expect(screen.getByRole("button", { name: "停止生成" })).toBeTruthy();
+  });
 });

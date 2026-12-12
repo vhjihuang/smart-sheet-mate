@@ -16,6 +16,7 @@ interface ExportPlanDialogProps {
   plan: ExportPlan | null;
   confirmable?: boolean;
   authorizing?: boolean;
+  exporting?: boolean;
   onOpenChange: (open: boolean) => void;
   onExport: () => void;
   onAuthorizeOverwrite?: () => void;
@@ -81,6 +82,7 @@ export const ExportPlanDialog = ({
   plan,
   confirmable = false,
   authorizing = false,
+  exporting = false,
   onOpenChange,
   onExport,
   onAuthorizeOverwrite,
@@ -365,9 +367,10 @@ export const ExportPlanDialog = ({
             {confirmable && plan.canExport && (
               <Button
                 onClick={onExport}
+                disabled={exporting}
                 className="flex-1 sm:flex-none h-9 rounded-lg text-xs font-medium px-6"
               >
-                确认并导出
+                {exporting ? "正在导出…" : "确认并导出"}
               </Button>
             )}
           </DialogFooter>

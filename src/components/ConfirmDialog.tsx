@@ -33,8 +33,8 @@ export const ConfirmDialog = ({
   onConfirm,
   onClose,
 }: ConfirmDialogProps) => (
-  <Dialog open={open} onOpenChange={(next) => (!next ? onClose() : undefined)}>
-    <DialogContent className="sm:max-w-md">
+  <Dialog open={open} onOpenChange={(next) => (!next && !busy ? onClose() : undefined)}>
+    <DialogContent className="sm:max-w-md" showCloseButton={!busy}>
       <DialogHeader>
         <DialogTitle>{title}</DialogTitle>
         {description && <DialogDescription>{description}</DialogDescription>}

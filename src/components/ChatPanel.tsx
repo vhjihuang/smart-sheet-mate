@@ -22,17 +22,18 @@ import type {
   TaskMessageView,
 } from "@/types";
 
-type ChatEvent =
+type ChatEvent = (
   | { type: "text-delta"; text: string }
   | { type: "tool-call"; toolCallId: string; toolName: string; input: unknown }
   | { type: "tool-result"; toolCallId: string; toolName: string; output: unknown }
   | { type: "done" }
-  | { type: "error"; message: string };
+  | { type: "error"; message: string }
+) & { sessionId?: string };
 
 type ChatItem =
   | { id: string; kind: "user"; text: string; files?: string[] }
   | { id: string; kind: "assistant"; text: string }
-  | { id: string; kind: "tool"; toolName: string; input: unknown; output?: unknown; running: boolean }
+  | { id: string; kind: "tool"; toolCallId?: string; toolName: string; input: unknown; output?: unknown; running: boolean }
   | { id: string; kind: "error"; text: string };
 
 interface LlmConfigView {
@@ -264,6 +265,7 @@ const FilePicker = ({ label, path, loading, onPick, onClear }: FilePickerProps) 
 
 interface ChatPanelProps {
   initialTaskId?: string | null;
+  refreshKey?: number;
   onTaskReady?: (taskId: string) => void;
   onTaskCleared?: () => void;
   onTaskChanged?: () => void;
@@ -272,6 +274,7 @@ interface ChatPanelProps {
 
 export function ChatPanel({
   initialTaskId = null,
+  refreshKey = 0,
   onTaskReady,
   onTaskCleared,
   onTaskChanged,
@@ -292,6 +295,7 @@ export function ChatPanel({
   const [planOpen, setPlanOpen] = useState(false);
   const [planRestored, setPlanRestored] = useState(false);
   const [authorizingOverwrite, setAuthorizingOverwrite] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const [taskStatus, setTaskStatus] = useState<string | null>(null);
 
   const [matchRequest, setMatchRequest] = useState<MatchWorkbenchRequest | null>(null);
@@ -320,15 +324,22 @@ export function ChatPanel({
   const loadConfig = useCallback(async () => {
     const api = window.electronAPI;
     if (!api?.Chat_Config) return;
-    const result = (await api.Chat_Config()) as LlmConfigView;
-    setConfig(result);
-    setDraft({
-      providerId: result.providerId,
-      baseURL: result.baseURL,
-      model: result.model,
-      apiKey: "",
-    });
+    try {
+      const result = (await api.Chat_Config()) as LlmConfigView;
+      setConfig(result);
+      setDraft({
+        providerId: result.providerId,
+        baseURL: result.baseURL,
+        model: result.model,
+        apiKey: "",
+      });
+    } catch {
+    }
   }, []);
+
+  useEffect(() => {
+    void loadConfig();
+  }, [loadConfig]);
 
   const refreshTaskStatus = useCallback(async () => {
     const taskId = taskIdRef.current;
@@ -412,7 +423,13 @@ export function ChatPanel({
             });
           }
         }
-      } catch {
+      } catch (historyError) {
+        if (!cancelled) {
+          showToast(
+            "error",
+            `读取历史记录失败：${historyError instanceof Error ? historyError.message : String(historyError)}`,
+          );
+        }
       }
     };
     void loadHistory();
@@ -421,7 +438,35 @@ export function ChatPanel({
     };
   }, [initialTaskId, loadTaskInfo]);
 
+  useEffect(() => {
+    if (refreshKey === 0) return;
+    const taskId = taskIdRef.current;
+    if (!taskId) return;
+    let cancelled = false;
+    const syncTaskState = async () => {
+      try {
+        const [task, context] = await Promise.all([
+          window.electronAPI?.Task_Get?.({ taskId }),
+          window.electronAPI?.Task_GetMatchContext?.({ taskId }),
+        ]);
+        if (cancelled) return;
+        const status = (task as { status?: string } | undefined)?.status;
+        if (status) setTaskStatus(status);
+        const matchContext = context as MatchContext | null | undefined;
+        if (matchContext?.summary) {
+          setMatchSummary(matchContext.summary);
+        }
+      } catch {
+      }
+    };
+    void syncTaskState();
+    return () => {
+      cancelled = true;
+    };
+  }, [refreshKey]);
+
   const handleEvent = useCallback((event: ChatEvent) => {
+    if (event.sessionId && event.sessionId !== sessionId.current) return;
     switch (event.type) {
       case "text-delta": {
         const id = streamIdRef.current ?? createId();
@@ -445,15 +490,27 @@ export function ChatPanel({
         }
         setItems((prev) => [
           ...prev,
-          { id: createId(), kind: "tool", toolName: event.toolName, input: event.input, running: true },
+          {
+            id: createId(),
+            kind: "tool",
+            toolCallId: event.toolCallId,
+            toolName: event.toolName,
+            input: event.input,
+            running: true,
+          },
         ]);
         break;
       }
       case "tool-result": {
         setItems((prev) => {
-          const index = prev.findLastIndex(
-            (item) => item.kind === "tool" && item.toolName === event.toolName && item.running,
-          );
+          const byId = event.toolCallId
+            ? prev.findLastIndex((item) => item.kind === "tool" && item.toolCallId === event.toolCallId)
+            : -1;
+          const index = byId >= 0
+            ? byId
+            : prev.findLastIndex(
+              (item) => item.kind === "tool" && item.toolName === event.toolName && item.running,
+            );
           if (index < 0) return prev;
           return prev.map((item, i) => (i === index ? { ...item, output: event.output, running: false } : item));
         });
@@ -559,7 +616,13 @@ export function ChatPanel({
     streamIdRef.current = null;
     stickToBottomRef.current = true;
     try {
-      const result = (await window.electronAPI?.Chat_Send?.({
+      const sendApi = window.electronAPI?.Chat_Send;
+      if (!sendApi) {
+        showToast("error", "对话接口不可用，请重启应用后重试");
+        setBusy(false);
+        return;
+      }
+      const result = (await sendApi({
         sessionId: sessionId.current,
         text: `${fileContext}${text}`,
         displayText: text,
@@ -568,7 +631,19 @@ export function ChatPanel({
         sourcePath: sourceFile ?? undefined,
         targetPath: templateFile ?? undefined,
       })) as { Status?: number; taskId?: string } | undefined;
+      if (result?.Status !== 1) {
+        showToast("error", "发送失败，请重试");
+        setBusy(false);
+        return;
+      }
       if (result?.taskId) {
+        if (taskIdRef.current && result.taskId !== taskIdRef.current) {
+          setPlan(null);
+          setExportRequest(null);
+          setPlanRestored(false);
+          setMatchRequest(null);
+          setMatchSummary(null);
+        }
         taskIdRef.current = result.taskId;
         setCurrentTaskId(result.taskId);
         onTaskReady?.(result.taskId);
@@ -589,8 +664,14 @@ export function ChatPanel({
 
   const handleStop = async () => {
     try {
-      await window.electronAPI?.Chat_Cancel?.({ sessionId: sessionId.current });
+      const result = (await window.electronAPI?.Chat_Cancel?.({
+        sessionId: sessionId.current,
+      })) as { ok?: boolean } | undefined;
+      if (result?.ok === false) {
+        setBusy(false);
+      }
     } catch {
+      setBusy(false);
     }
   };
 
@@ -615,10 +696,12 @@ export function ChatPanel({
   };
 
   const handlePlanExport = async () => {
+    if (exporting) return;
     if (!exportRequest) {
       showToast("error", "还没有可导出的计划，请先让 AI 生成计划");
       return;
     }
+    setExporting(true);
     setBusy(true);
     try {
       const result = (await window.electronAPI?.Excel_Export?.({
@@ -635,9 +718,11 @@ export function ChatPanel({
       } else {
         showToast("error", result?.error ?? "导出失败");
       }
+      void refreshTaskStatus();
     } catch (error) {
       showToast("error", `导出失败：${error instanceof Error ? error.message : String(error)}`);
     } finally {
+      setExporting(false);
       setBusy(false);
     }
   };
@@ -1064,7 +1149,7 @@ export function ChatPanel({
               value={input}
               onChange={(event) => setInput(event.target.value)}
               onKeyDown={(event) => {
-                if (event.key === "Enter" && !event.shiftKey) {
+                if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
                   event.preventDefault();
                   void handleSend();
                 }
@@ -1105,6 +1190,7 @@ export function ChatPanel({
         plan={plan}
         confirmable={Boolean(exportRequest)}
         authorizing={authorizingOverwrite}
+        exporting={exporting}
         onOpenChange={handlePlanOpenChange}
         onExport={() => void handlePlanExport()}
         onAuthorizeOverwrite={() => void handleAuthorizeOverwrite()}

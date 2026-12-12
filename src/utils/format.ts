@@ -1,7 +1,7 @@
 import type { WorkingCopyBackup } from "@/types";
 
-export const baseName = (filePath?: string | null): string => {
-  if (!filePath) return "未生成";
+export const baseName = (filePath?: string | null, fallback = "未选择"): string => {
+  if (!filePath) return fallback;
   const parts = filePath.split(/[\\/]/);
   return parts[parts.length - 1] || filePath;
 };

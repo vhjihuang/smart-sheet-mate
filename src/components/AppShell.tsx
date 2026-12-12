@@ -42,8 +42,12 @@ export const AppShell = () => {
         if (!cancelled) setActiveTask(null);
         return;
       }
-      const task = (await window.electronAPI?.Task_Get?.({ taskId: activeTaskId })) as TaskView | undefined;
-      if (!cancelled) setActiveTask(task ?? null);
+      try {
+        const task = (await window.electronAPI?.Task_Get?.({ taskId: activeTaskId })) as TaskView | undefined;
+        if (!cancelled) setActiveTask(task ?? null);
+      } catch {
+        if (!cancelled) setActiveTask(null);
+      }
     };
     void loadActiveTask();
     return () => {
@@ -68,6 +72,9 @@ export const AppShell = () => {
 
   const openMatch = (taskId?: string) => {
     if (taskId) {
+      if (taskId !== activeTaskId) {
+        setWorkspaceKey((value) => value + 1);
+      }
       setActiveTaskId(taskId);
       setMatchRequest(null);
     }
@@ -76,7 +83,10 @@ export const AppShell = () => {
 
   const openExport = (taskId?: string) => {
     if (taskId) {
-      if (taskId !== activeTaskId) setMatchRequest(null);
+      if (taskId !== activeTaskId) {
+        setMatchRequest(null);
+        setWorkspaceKey((value) => value + 1);
+      }
       setActiveTaskId(taskId);
     }
     setPage("export");
@@ -101,6 +111,7 @@ export const AppShell = () => {
       setActiveTaskId(null);
       setActiveTask(null);
       setMatchRequest(null);
+      setWorkspaceKey((value) => value + 1);
     }
     setTasksRefreshKey((value) => value + 1);
   };
@@ -184,6 +195,7 @@ export const AppShell = () => {
           <ChatPanel
             key={workspaceKey}
             initialTaskId={activeTaskId}
+            refreshKey={tasksRefreshKey}
             onTaskReady={handleTaskReady}
             onTaskCleared={handleTaskCleared}
             onTaskChanged={refreshActiveTask}

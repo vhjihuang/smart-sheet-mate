@@ -190,7 +190,26 @@ export const MatchCorrectionPage = ({
   }, [open, taskId, request]);
 
   useEffect(() => {
-    if (!open || !taskId || !effectiveRequest) return;
+    setPreview(null);
+    setResolutions({});
+    setSelectedTargets({});
+    setEditingRow(null);
+    setOverrideDraft({});
+    setAppliedOnce(false);
+    setApplyResult(null);
+    setNotice(null);
+    setError(null);
+    setPreviewSnapshot(null);
+  }, [taskId]);
+
+  useEffect(() => {
+    if (!open || !taskId || !effectiveRequest) {
+      if (!effectiveRequest) {
+        setPreview(null);
+        setResolutions({});
+      }
+      return;
+    }
     let cancelled = false;
     setLoading(true);
     setError(null);
@@ -224,26 +243,30 @@ export const MatchCorrectionPage = ({
     if (!open || !taskId) return;
     const api = window.electronAPI;
     if (!api?.Student_OnResolutionsChanged) return;
+    let cancelled = false;
     const unsubscribe = api.Student_OnResolutionsChanged((payload: unknown) => {
       const changedTaskId = (payload as { taskId?: string } | null)?.taskId;
       if (changedTaskId && changedTaskId !== taskId) return;
-      void Promise.resolve(window.electronAPI?.Student_GetMatchResolutions?.({ taskId })).then((saved) => {
-        setResolutions((saved as MatchResolutionMap | undefined) ?? {});
-      });
+      void Promise.resolve(window.electronAPI?.Student_GetMatchResolutions?.({ taskId }))
+        .then((saved) => {
+          if (!cancelled) setResolutions((saved as MatchResolutionMap | undefined) ?? {});
+        })
+        .catch(() => undefined);
     }) as () => void;
     return () => {
+      cancelled = true;
       unsubscribe?.();
     };
   }, [open, taskId]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || pageMode || previewOpen || restoreOpen) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") onClose();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [open, onClose]);
+  }, [open, pageMode, previewOpen, restoreOpen, onClose]);
 
   const resolve = useCallback(async (
     row: MatchRowDetail,
@@ -470,7 +493,15 @@ export const MatchCorrectionPage = ({
       if (result.resolutions) setResolutions(result.resolutions);
       setAppliedOnce(false);
       setApplyResult(null);
+      setPreviewSnapshot(null);
       setNotice(result.message ?? "已恢复备份");
+      if (effectiveRequest) {
+        const refreshed = (await window.electronAPI?.Student_PreviewMatchDetail?.({
+          taskId,
+          ...effectiveRequest,
+        })) as MatchPreviewDetail | undefined;
+        if (refreshed) setPreview(refreshed);
+      }
       void loadBackups();
       onTaskChanged?.();
     } catch (restoreError) {
@@ -640,7 +671,7 @@ export const MatchCorrectionPage = ({
           {!loading && visibleRows.map((row) => {
             const resolution = resolutions[String(row.sourceRow)];
             const selectedTarget = selectedTargets[row.sourceRow] ?? row.candidates[0]?.targetRow;
-            const saving = savingRow === row.sourceRow;
+            const saving = savingRow === row.sourceRow || batchBusy || overrideSaving;
             return (
               <article key={row.sourceRow} className="mb-3 rounded-xl border bg-white p-4">
                 <div className="flex flex-wrap items-center gap-2">
@@ -693,6 +724,10 @@ export const MatchCorrectionPage = ({
                             className="mt-1"
                             name={`match-${row.sourceRow}`}
                             checked={selectedTarget === candidate.targetRow}
+                            onClick={() => setSelectedTargets((prev) => ({
+                              ...prev,
+                              [row.sourceRow]: candidate.targetRow,
+                            }))}
                             onChange={() => setSelectedTargets((prev) => ({
                               ...prev,
                               [row.sourceRow]: candidate.targetRow,
@@ -820,7 +855,7 @@ export const MatchCorrectionPage = ({
             </Button>
             <Button
               size="sm"
-              disabled={applying || pendingRows.length > 0 || rows.length === 0}
+              disabled={applying || batchBusy || savingRow !== null || overrideSaving || pendingRows.length > 0 || rows.length === 0}
               title={pendingRows.length > 0 ? "请先处理所有待确认行" : undefined}
               onClick={() => void handleApply()}
             >

@@ -107,11 +107,11 @@ export function SheetPreviewDialog({
           {loading && (
             <div className="py-16 text-center text-sm text-slate-500">正在生成预览…</div>
           )}
-          {!loading && !snapshot && !error && (
+          {!loading && (!snapshot || snapshot.rowCount === 0) && !error && (
             <div className="py-16 text-center text-sm text-slate-500">暂无预览数据</div>
           )}
           {!loading && snapshot && snapshot.rowCount > 0 && (
-            <table className="w-full border-collapse text-[13px]" style={{ tableLayout: "fixed" }}>
+            <table className="w-max min-w-full border-collapse text-[13px]" style={{ tableLayout: "fixed" }}>
               <colgroup>
                 <col style={{ width: 48 }} />
                 {snapshot.columnWidths.map((width, index) => (
