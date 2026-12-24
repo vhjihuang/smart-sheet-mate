@@ -13,6 +13,41 @@ import type {
   WorkspaceInfoView,
 } from "@/types";
 
+const AUDIT_ACTION_LABELS: Record<string, string> = {
+  "task.created": "已创建任务",
+  "task.files_updated": "已更新表格文件",
+  "task.issues_updated": "已更新检查提示",
+  "task.interrupted_on_startup": "上次异常退出已恢复",
+  "tool.started": "开始分析表格",
+  "tool.finished": "完成分析步骤",
+  "tool.failed": "分析步骤失败",
+  "issue.resolved": "已标记问题处理完成",
+  "match.resolved": "已保存单行匹配处理",
+  "match.applied": "已应用匹配结果",
+  "match.apply_failed": "应用匹配失败",
+  "working_copy.exported": "已导出新表格",
+  "working_copy.export_failed": "导出表格失败",
+  "working_copy.restored": "已恢复历史备份",
+  "working_copy.restore_failed": "恢复备份失败",
+  "working_copy.recovered": "已自动恢复上次中断的写入",
+};
+
+const ACTOR_LABELS: Record<string, string> = {
+  user: "您",
+  system: "系统",
+  agent: "智能助手",
+};
+
+const SEVERITY_LABELS: Record<string, string> = {
+  error: "需处理",
+  warning: "提示",
+  info: "说明",
+};
+
+const auditActionLabel = (action: string): string => AUDIT_ACTION_LABELS[action] ?? action;
+const actorLabel = (actor: string): string => ACTOR_LABELS[actor] ?? actor;
+const severityLabel = (severity: string): string => SEVERITY_LABELS[severity] ?? severity;
+
 interface ExportPageProps {
   taskId: string | null;
   onBack: () => void;
@@ -187,7 +222,11 @@ export const ExportPage = ({ taskId, onBack, onOpenMatch, onTaskChanged }: Expor
           </Button>
         )}
         title="导出与备份"
-        description={<>任务 {taskId.slice(0, 8)} · {task ? taskStatusMeta(task.status).label : "加载中"}</>}
+        description={
+          <>
+            {task?.targetPath ? baseName(task.targetPath) : `任务 ${taskId.slice(0, 8)}`} · {task ? taskStatusMeta(task.status).label : "加载中"}
+          </>
+        }
         actions={(
           <>
             <Button variant="outline" size="sm" onClick={onOpenMatch}>
@@ -232,7 +271,7 @@ export const ExportPage = ({ taskId, onBack, onOpenMatch, onTaskChanged }: Expor
       )}
 
       <div className="flex-1 overflow-auto p-6">
-        <div className="grid gap-4 lg:grid-cols-[1.4fr_1fr]">
+        <div className="grid gap-4 xl:grid-cols-[1.4fr_1fr]">
           <section className="space-y-4">
             <div className="rounded-xl border border-gray-200 bg-white p-4">
               <h2 className="text-sm font-semibold text-gray-900">文件</h2>
@@ -265,7 +304,7 @@ export const ExportPage = ({ taskId, onBack, onOpenMatch, onTaskChanged }: Expor
                   <select
                     value={selectedBackup}
                     onChange={(event) => setSelectedBackup(event.target.value)}
-                    className="min-w-[240px] rounded-md border border-gray-200 bg-white px-2 py-1.5 text-xs"
+                    className="min-w-0 flex-1 rounded-md border border-gray-200 bg-white px-2 py-1.5 text-xs"
                   >
                     {backups.map((backup) => (
                       <option key={backup.path} value={backup.path}>{formatBackup(backup)}</option>
@@ -291,7 +330,7 @@ export const ExportPage = ({ taskId, onBack, onOpenMatch, onTaskChanged }: Expor
                   {issues.filter((issue) => issue.status === "open").slice(0, 8).map((issue) => (
                     <li key={issue.id} className="flex items-start justify-between gap-2">
                       <span className="min-w-0">
-                        <span className="font-medium">[{issue.severity}]</span> {issue.description}
+                        <span className="font-medium">[{severityLabel(issue.severity)}]</span> {issue.description}
                       </span>
                       <Button
                         size="sm"
@@ -319,8 +358,8 @@ export const ExportPage = ({ taskId, onBack, onOpenMatch, onTaskChanged }: Expor
                 <li key={entry.id} className="flex items-start gap-2">
                   <span className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-gray-300" />
                   <div className="min-w-0">
-                    <div className="text-gray-700">{entry.action}</div>
-                    <div className="text-xs text-gray-400">{formatTime(entry.createdAt)} · {entry.actor}</div>
+                    <div className="text-gray-700">{auditActionLabel(entry.action)}</div>
+                    <div className="text-xs text-gray-400">{formatTime(entry.createdAt)} · {actorLabel(entry.actor)}</div>
                   </div>
                 </li>
               ))}

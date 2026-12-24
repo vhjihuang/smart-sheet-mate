@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { Check, Copy, Eye, FileSpreadsheet, Loader2, MessageSquare, RefreshCw, Send, Settings, Square, Users, Wrench, X, XCircle } from "lucide-react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { ArrowLeftRight, Check, Copy, Download, Eye, FileSpreadsheet, FolderOpen, Loader2, MessageSquare, RefreshCw, Send, Settings, Sparkles, Square, Upload, Users, Wrench, X, XCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
@@ -263,9 +263,38 @@ const FilePicker = ({ label, path, loading, onPick, onClear }: FilePickerProps) 
   </div>
 );
 
+const QUICK_PROMPTS = [
+  {
+    label: "开始智能填表",
+    prompt: "请按表头含义把源表学生数据填入模板表，检查格式并生成填入计划。",
+    primary: true,
+  },
+  {
+    label: "核对并更新已有学生",
+    prompt: "目标表已有部分学生，请先匹配核对两张表的学生差异。",
+    primary: false,
+  },
+  {
+    label: "只补空白格，不改已有数据",
+    prompt: "请把源表数据补全到模板表的空白单元格，保留目标表已有内容不动。",
+    primary: false,
+  },
+] as const;
+
+const extractDroppedExcelPath = (file: File | undefined): string | null => {
+  if (!file) return null;
+  const resolved = (window.electronAPI?.Get_File_Path?.(file) as string | undefined)
+    || (file as File & { path?: string }).path
+    || "";
+  const trimmed = resolved.trim();
+  if (!trimmed || !/\.(xls|xlsx)$/i.test(trimmed)) return null;
+  return trimmed;
+};
+
 interface ChatPanelProps {
   initialTaskId?: string | null;
   refreshKey?: number;
+  headerLeading?: ReactNode;
   onTaskReady?: (taskId: string) => void;
   onTaskCleared?: () => void;
   onTaskChanged?: () => void;
@@ -275,6 +304,7 @@ interface ChatPanelProps {
 export function ChatPanel({
   initialTaskId = null,
   refreshKey = 0,
+  headerLeading,
   onTaskReady,
   onTaskCleared,
   onTaskChanged,
@@ -296,6 +326,8 @@ export function ChatPanel({
   const [planRestored, setPlanRestored] = useState(false);
   const [authorizingOverwrite, setAuthorizingOverwrite] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [lastExportedPath, setLastExportedPath] = useState<string | null>(null);
+  const [dragSlot, setDragSlot] = useState<"source" | "template" | null>(null);
   const [taskStatus, setTaskStatus] = useState<string | null>(null);
 
   const [matchRequest, setMatchRequest] = useState<MatchWorkbenchRequest | null>(null);
@@ -713,6 +745,7 @@ export function ChatPanel({
         setPlanOpen(false);
         setPlanRestored(false);
         setTaskStatus("EXPORTED");
+        setLastExportedPath(result.outputPath ?? null);
         const summary = result.summary ?? "导出完成";
         showToast("success", result.outputPath ? `${summary}：${result.outputPath}` : summary);
       } else {
@@ -792,6 +825,7 @@ export function ChatPanel({
     setExportRequest(null);
     setPlanOpen(false);
     setPlanRestored(false);
+    setLastExportedPath(null);
     setTaskStatus(null);
     setMatchRequest(null);
     setMatchSummary(null);
@@ -834,49 +868,77 @@ export function ChatPanel({
     }
   }, []);
 
+  const handleOpenExported = async (reveal: boolean) => {
+    if (!lastExportedPath) return;
+    try {
+      const result = (await window.electronAPI?.Task_OpenOutput?.({
+        filePath: lastExportedPath,
+        reveal,
+      })) as { ok?: boolean; error?: string } | undefined;
+      if (!result?.ok) {
+        showToast("error", result?.error ?? "无法打开文件");
+      }
+    } catch (openError) {
+      showToast("error", openError instanceof Error ? openError.message : String(openError));
+    }
+  };
+
+  const handleSwapFiles = () => {
+    setSourceFile(templateFile);
+    setTemplateFile(sourceFile);
+  };
+
+  const handleDropFile = (slot: "source" | "template", event: React.DragEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    setDragSlot(null);
+    const filePath = extractDroppedExcelPath(event.dataTransfer?.files?.[0]);
+    if (!filePath) {
+      showToast("error", "请拖入 .xls 或 .xlsx 格式的 Excel 表格");
+      return;
+    }
+    if (slot === "source") {
+      setSourceFile(filePath);
+    } else {
+      setTemplateFile(filePath);
+    }
+  };
+
   const taskStatusLabel = taskStatusMeta(taskStatus);
 
   return (
     <div className="flex h-full w-full flex-col bg-gray-50">
-      <PageHeader
-        leading={(
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-action">
-            <MessageSquare className="h-4 w-4 text-white" />
-          </div>
-        )}
-        title="智能表格助手"
-        description="描述需求，AI 生成填入计划，你确认后导出"
-        meta={(
-          <>
+      {headerLeading ? (
+        <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-gray-200 bg-white px-6 py-2.5">
+          {headerLeading}
+          <div className="flex shrink-0 items-center gap-1.5">
             {config && (
-              <span className="rounded bg-gray-100 px-2 py-0.5 text-xs text-gray-500">
+              <span
+                className="max-w-[140px] truncate rounded bg-gray-100 px-2 py-0.5 text-xs text-gray-500"
+                title={config.model || "未选择模型"}
+              >
                 {config.model || "未选择模型"}
               </span>
             )}
             {taskStatus && (
-              <span className={`rounded px-2 py-0.5 text-xs ${taskStatusLabel.className}`}>
+              <span className={`whitespace-nowrap rounded px-2 py-0.5 text-xs ${taskStatusLabel.className}`}>
                 {taskStatusLabel.label}
               </span>
             )}
-          </>
-        )}
-        actions={(
-          <>
             {currentTaskId && (
               <Button
                 variant="outline"
-                size="sm"
-                className="h-8 gap-1"
+                size="xs"
+                className="gap-1"
                 onClick={() => void handlePreviewResult()}
                 aria-label="预览填入结果"
               >
-                <Eye className="h-4 w-4" />
+                <Eye className="h-3.5 w-3.5" />
                 预览结果
               </Button>
             )}
             <Button
               variant="ghost"
-              size="sm"
+              size="icon-sm"
               onClick={() => {
                 setShowSettings((v) => !v);
                 if (!config) void loadConfig();
@@ -885,15 +947,94 @@ export function ChatPanel({
             >
               <Settings className="h-4 w-4" />
             </Button>
-            <Button variant="ghost" size="sm" onClick={() => setResetOpen(true)} aria-label="清空对话">
+            <Button variant="ghost" size="icon-sm" onClick={() => setResetOpen(true)} aria-label="清空对话">
               <XCircle className="h-4 w-4" />
             </Button>
-          </>
-        )}
-      />
+          </div>
+        </header>
+      ) : (
+        <PageHeader
+          leading={(
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-action">
+              <MessageSquare className="h-4 w-4 text-white" />
+            </div>
+          )}
+          title="智能表格助手"
+          description="描述需求，AI 生成填入计划，你确认后导出"
+          meta={(
+            <>
+              {config && (
+                <span className="rounded bg-gray-100 px-2 py-0.5 text-xs text-gray-500">
+                  {config.model || "未选择模型"}
+                </span>
+              )}
+              {taskStatus && (
+                <span className={`rounded px-2 py-0.5 text-xs ${taskStatusLabel.className}`}>
+                  {taskStatusLabel.label}
+                </span>
+              )}
+            </>
+          )}
+          actions={(
+            <>
+              {currentTaskId && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="h-8 gap-1"
+                  onClick={() => void handlePreviewResult()}
+                  aria-label="预览填入结果"
+                >
+                  <Eye className="h-4 w-4" />
+                  预览结果
+                </Button>
+              )}
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  setShowSettings((v) => !v);
+                  if (!config) void loadConfig();
+                }}
+                aria-label="模型设置"
+              >
+                <Settings className="h-4 w-4" />
+              </Button>
+              <Button variant="ghost" size="sm" onClick={() => setResetOpen(true)} aria-label="清空对话">
+                <XCircle className="h-4 w-4" />
+              </Button>
+            </>
+          )}
+        />
+      )}
+
+      {lastExportedPath && (
+        <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-success/30 bg-success-muted px-6 py-2.5 text-xs text-success">
+          <Check className="h-4 w-4 shrink-0" />
+          <span className="min-w-0 flex-1 truncate" title={lastExportedPath}>
+            已保存新表格：{fileName(lastExportedPath)}
+          </span>
+          <Button size="xs" variant="outline" onClick={() => void handleOpenExported(false)}>
+            <Download className="h-3 w-3" />
+            打开文件
+          </Button>
+          <Button size="xs" variant="ghost" onClick={() => void handleOpenExported(true)}>
+            <FolderOpen className="h-3 w-3" />
+            打开所在文件夹
+          </Button>
+          <button
+            type="button"
+            aria-label="关闭导出提示"
+            onClick={() => setLastExportedPath(null)}
+            className="rounded p-0.5 text-success/70 hover:bg-success/10 hover:text-success"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
 
       {planRestored && plan && (
-        <div className="flex flex-wrap items-center gap-2 border-b border-info/30 bg-info-muted px-6 py-2 text-xs text-info">
+        <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-info/30 bg-info-muted px-6 py-2 text-xs text-info">
           <FileSpreadsheet className="h-3.5 w-3.5" />
           <span>已恢复上次生成的填入计划；如果工作副本已改动，导出前会重新校验</span>
           <Button size="xs" className="ml-auto" onClick={() => setPlanOpen(true)}>
@@ -903,7 +1044,7 @@ export function ChatPanel({
       )}
 
       {matchSummary && matchRequest && (
-        <div className="flex flex-wrap items-center gap-2 border-b border-warning/30 bg-warning-muted px-6 py-2 text-xs text-warning">
+        <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-warning/30 bg-warning-muted px-6 py-2 text-xs text-warning">
           <Users className="h-3.5 w-3.5" />
           <span>
             {matchSummary.ambiguousCount === 0
@@ -936,7 +1077,7 @@ export function ChatPanel({
       )}
 
       {showSettings && (
-        <section className="space-y-2 border-b border-gray-200 bg-gray-50 px-6 py-3">
+        <section className="shrink-0 space-y-2 border-b border-gray-200 bg-gray-50 px-6 py-3">
           <div className="mx-auto w-full max-w-3xl space-y-2">
             <div className="flex items-center justify-between">
               <p className="text-xs font-semibold text-gray-600">模型设置</p>
@@ -950,7 +1091,7 @@ export function ChatPanel({
               </button>
             </div>
             <div className="flex items-center gap-2">
-              <label className="w-16 text-xs text-gray-500">供应商</label>
+              <label className="w-16 text-xs text-gray-500">服务商</label>
               <select
                 value={draft.providerId}
                 onChange={(event) => handleProviderChange(event.target.value)}
@@ -961,37 +1102,50 @@ export function ChatPanel({
                 ))}
               </select>
             </div>
-            <div className="flex items-center gap-2">
-              <label className="w-16 text-xs text-gray-500">接口地址</label>
-              <Input
-                value={draft.baseURL}
-                onChange={(event) => setDraft((prev) => ({ ...prev, baseURL: event.target.value }))}
-                placeholder="https://api.deepseek.com/v1"
-                className="h-8 flex-1 text-sm"
-              />
-            </div>
-            <div className="flex items-center gap-2">
-              <label className="w-16 text-xs text-gray-500">模型</label>
-              <Input
-                value={draft.model}
-                onChange={(event) => setDraft((prev) => ({ ...prev, model: event.target.value }))}
-                placeholder="deepseek-chat"
-                className="h-8 flex-1 text-sm"
-              />
-            </div>
-            <div className="flex items-center gap-2">
-              <label className="w-16 text-xs text-gray-500">API Key</label>
-              <Input
-                type="password"
-                value={draft.apiKey}
-                onChange={(event) => setDraft((prev) => ({ ...prev, apiKey: event.target.value }))}
-                placeholder={config?.hasApiKey ? "已配置，留空则不修改" : "粘贴 API Key"}
-                className="h-8 flex-1 text-sm"
-              />
-            </div>
+            {draft.providerId === "ollama" ? (
+              <p className="pl-18 text-xs text-gray-500">
+                本地离线运行模式，无需填写 API Key，请确保本机已启动 Ollama 服务。
+              </p>
+            ) : (
+              <div className="flex items-center gap-2">
+                <label className="w-16 text-xs text-gray-500">API Key</label>
+                <Input
+                  type="password"
+                  value={draft.apiKey}
+                  onChange={(event) => setDraft((prev) => ({ ...prev, apiKey: event.target.value }))}
+                  placeholder={config?.hasApiKey ? "已配置，留空则不修改" : "粘贴从模型平台复制的 API Key"}
+                  className="h-8 flex-1 text-sm"
+                />
+              </div>
+            )}
+            <details open={draft.providerId === "custom"}>
+              <summary className="cursor-pointer text-xs text-gray-400 hover:text-gray-600">
+                高级设置（接口地址与模型名称）
+              </summary>
+              <div className="mt-2 space-y-2">
+                <div className="flex items-center gap-2">
+                  <label className="w-16 text-xs text-gray-500">接口地址</label>
+                  <Input
+                    value={draft.baseURL}
+                    onChange={(event) => setDraft((prev) => ({ ...prev, baseURL: event.target.value }))}
+                    placeholder="https://api.deepseek.com/v1"
+                    className="h-8 flex-1 text-sm"
+                  />
+                </div>
+                <div className="flex items-center gap-2">
+                  <label className="w-16 text-xs text-gray-500">模型</label>
+                  <Input
+                    value={draft.model}
+                    onChange={(event) => setDraft((prev) => ({ ...prev, model: event.target.value }))}
+                    placeholder="deepseek-chat"
+                    className="h-8 flex-1 text-sm"
+                  />
+                </div>
+              </div>
+            </details>
             <div className="flex items-center justify-between pt-1">
               <span className="truncate text-xs text-gray-400" title={config?.configPath}>
-                {config?.hasApiKey ? "已配置 Key" : "尚未配置 Key"}
+                {config?.hasApiKey ? "已完成配置" : "尚未配置密钥"}
               </span>
               <Button size="sm" onClick={handleSaveConfig}>
                 保存配置
@@ -1011,14 +1165,120 @@ export function ChatPanel({
       >
         <div className="mx-auto flex w-full max-w-3xl flex-col gap-3 px-6 py-6">
           {items.length === 0 && (
-            <div className="pt-16 text-center">
-              <p className="text-sm font-medium text-gray-500">
-                {initialTaskId ? "该任务还没有对话记录，直接在下方继续输入" : "先选择源文件和模板，再描述你要做的事"}
-              </p>
-              {!initialTaskId && (
-                <p className="mt-1 text-xs text-gray-400">
-                  例如：把学生名单按表头填入报名表，确认计划后选择保存位置
+            <div className="pt-8">
+              <div className="text-center">
+                <p className="text-base font-semibold text-gray-800">
+                  {initialTaskId ? "该任务还没有对话记录，直接在下方继续输入" : "选择两张 Excel 表格，一键开始智能填表"}
                 </p>
+                {!initialTaskId && (
+                  <p className="mt-1 text-xs text-gray-500">
+                    原表只读不改动，系统会为您生成一份保留原格式的新表格
+                  </p>
+                )}
+              </div>
+
+              {!initialTaskId && (
+                <div className="mt-6 space-y-4">
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div
+                      onDragOver={(event) => {
+                        event.preventDefault();
+                        setDragSlot("source");
+                      }}
+                      onDragLeave={() => setDragSlot((prev) => (prev === "source" ? null : prev))}
+                      onDrop={(event) => handleDropFile("source", event)}
+                      onClick={() => void pickSourceFile()}
+                      role="button"
+                      tabIndex={0}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter" || event.key === " ") {
+                          event.preventDefault();
+                          void pickSourceFile();
+                        }
+                      }}
+                      className={`cursor-pointer rounded-2xl border-2 border-dashed p-5 text-left transition ${
+                        dragSlot === "source"
+                          ? "border-action bg-action-muted/40"
+                          : sourceFile
+                            ? "border-success/40 bg-white"
+                            : "border-gray-200 bg-white hover:border-gray-300"
+                      }`}
+                    >
+                      <div className="flex items-center gap-2 text-xs font-semibold text-gray-700">
+                        <Upload className="h-4 w-4 text-action" />
+                        第一步：已有数据的名单（底表）
+                      </div>
+                      <p className="mt-2 truncate text-sm font-medium text-gray-900" title={sourceFile ?? undefined}>
+                        {sourceFile ? fileName(sourceFile) : "点击选择，或直接把表格拖到这里"}
+                      </p>
+                      <p className="mt-1 text-xs text-gray-400">
+                        {sourceFile ? "已选好，点击可更换文件" : "支持 .xls / .xlsx 格式"}
+                      </p>
+                    </div>
+
+                    <div
+                      onDragOver={(event) => {
+                        event.preventDefault();
+                        setDragSlot("template");
+                      }}
+                      onDragLeave={() => setDragSlot((prev) => (prev === "template" ? null : prev))}
+                      onDrop={(event) => handleDropFile("template", event)}
+                      onClick={() => void pickTemplateFile()}
+                      role="button"
+                      tabIndex={0}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter" || event.key === " ") {
+                          event.preventDefault();
+                          void pickTemplateFile();
+                        }
+                      }}
+                      className={`cursor-pointer rounded-2xl border-2 border-dashed p-5 text-left transition ${
+                        dragSlot === "template"
+                          ? "border-action bg-action-muted/40"
+                          : templateFile
+                            ? "border-success/40 bg-white"
+                            : "border-gray-200 bg-white hover:border-gray-300"
+                      }`}
+                    >
+                      <div className="flex items-center gap-2 text-xs font-semibold text-gray-700">
+                        <FileSpreadsheet className="h-4 w-4 text-action" />
+                        第二步：要交上去的表格（模板）
+                      </div>
+                      <p className="mt-2 truncate text-sm font-medium text-gray-900" title={templateFile ?? undefined}>
+                        {templateFile ? fileName(templateFile) : "点击选择，或直接把表格拖到这里"}
+                      </p>
+                      <p className="mt-1 text-xs text-gray-400">
+                        {templateFile ? "已选好，点击可更换文件" : "空白表或已有部分学生的表均可"}
+                      </p>
+                    </div>
+                  </div>
+
+                  {(sourceFile || templateFile) && (
+                    <div className="flex flex-wrap items-center justify-center gap-2">
+                      <Button size="xs" variant="ghost" onClick={handleSwapFiles}>
+                        <ArrowLeftRight className="h-3.5 w-3.5" />
+                        互换两张表
+                      </Button>
+                    </div>
+                  )}
+
+                  {sourceFile && templateFile && (
+                    <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                      {QUICK_PROMPTS.map((item) => (
+                        <Button
+                          key={item.label}
+                          size="sm"
+                          variant={item.primary ? "default" : "outline"}
+                          disabled={busy}
+                          onClick={() => void sendText(item.prompt)}
+                        >
+                          {item.primary && <Sparkles className="h-3.5 w-3.5" />}
+                          {item.label}
+                        </Button>
+                      ))}
+                    </div>
+                  )}
+                </div>
               )}
             </div>
           )}
@@ -1082,25 +1342,22 @@ export function ChatPanel({
                   {!item.running && summary?.text && (
                     <p className={`mt-1 text-xs ${failed ? "text-danger" : "text-gray-600"}`}>{summary.text}</p>
                   )}
-                  <div className="mt-1 flex flex-wrap gap-x-3">
+                  <div className="mt-1 flex flex-wrap items-center gap-x-3">
                     <details>
                       <summary className="cursor-pointer list-none text-xs text-gray-400 hover:text-gray-600 [&::-webkit-details-marker]:hidden">
-                        参数详情
+                        查看技术详情
                       </summary>
-                      <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap break-all rounded bg-gray-50 p-2 text-xs text-gray-500">
-                        {JSON.stringify(item.input, null, 2)}
-                      </pre>
-                    </details>
-                    {!item.running && item.output !== undefined && (
-                      <details>
-                        <summary className="cursor-pointer list-none text-xs text-gray-400 hover:text-gray-600 [&::-webkit-details-marker]:hidden">
-                          结果详情
-                        </summary>
-                        <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap break-all rounded bg-gray-50 p-2 text-xs text-gray-500">
-                          {JSON.stringify(item.output, null, 2)}
+                      <div className="mt-1 space-y-1">
+                        <pre className="max-h-36 overflow-auto whitespace-pre-wrap break-all rounded bg-gray-50 p-2 text-xs text-gray-500">
+                          {JSON.stringify(item.input, null, 2)}
                         </pre>
-                      </details>
-                    )}
+                        {!item.running && item.output !== undefined && (
+                          <pre className="max-h-36 overflow-auto whitespace-pre-wrap break-all rounded bg-gray-50 p-2 text-xs text-gray-500">
+                            {JSON.stringify(item.output, null, 2)}
+                          </pre>
+                        )}
+                      </div>
+                    </details>
                   </div>
                 </div>
               );
@@ -1126,24 +1383,26 @@ export function ChatPanel({
         </div>
       </main>
 
-      <footer className="border-t border-gray-200 bg-white px-6 py-4">
+      <footer className="shrink-0 border-t border-gray-200 bg-white px-6 py-4">
         <div className="mx-auto w-full max-w-3xl">
-          <div className="mb-2 flex flex-wrap items-center gap-2">
-            <FilePicker
-              label="源文件"
-              path={sourceFile}
-              loading={picking === "source"}
-              onPick={() => void pickSourceFile()}
-              onClear={() => setSourceFile(null)}
-            />
-            <FilePicker
-              label="模板"
-              path={templateFile}
-              loading={picking === "template"}
-              onPick={() => void pickTemplateFile()}
-              onClear={() => setTemplateFile(null)}
-            />
-          </div>
+          {(items.length > 0 || Boolean(initialTaskId)) && (
+            <div className="mb-2 flex flex-wrap items-center gap-2">
+              <FilePicker
+                label="底表"
+                path={sourceFile}
+                loading={picking === "source"}
+                onPick={() => void pickSourceFile()}
+                onClear={() => setSourceFile(null)}
+              />
+              <FilePicker
+                label="模板"
+                path={templateFile}
+                loading={picking === "template"}
+                onPick={() => void pickTemplateFile()}
+                onClear={() => setTemplateFile(null)}
+              />
+            </div>
+          )}
           <div className="flex items-end gap-2">
             <textarea
               value={input}

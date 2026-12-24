@@ -88,7 +88,7 @@ describe("ExportPage", () => {
     expect(await screen.findByText("导出与备份")).toBeTruthy();
     expect(screen.getByText("/workspace/working-copy.xlsx")).toBeTruthy();
     expect(screen.getByText("/data/output.xlsx")).toBeTruthy();
-    expect(screen.getByText("match.applied")).toBeTruthy();
+    expect(screen.getByText("已应用匹配结果")).toBeTruthy();
     expect(screen.getByRole("combobox")).toBeTruthy();
   });
 
@@ -340,7 +340,7 @@ describe("ExportPage", () => {
     render(<ExportPage taskId="task-1" onBack={() => {}} onOpenMatch={() => {}} />);
 
     expect(await screen.findByText("空时间")).toBeTruthy();
-    expect(screen.getByText("- · user")).toBeTruthy();
-    expect(screen.getByText("not-a-date · user")).toBeTruthy();
+    expect(screen.getByText("- · 您")).toBeTruthy();
+    expect(screen.getByText("not-a-date · 您")).toBeTruthy();
   });
 });

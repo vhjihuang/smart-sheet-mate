@@ -3,7 +3,7 @@ import { AlertTriangle, ArrowLeft, Check, Download, Eye, Loader2, Pencil, Rotate
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { SheetPreviewDialog } from "@/components/SheetPreviewDialog";
-import { formatBackup } from "@/utils/format";
+import { baseName, formatBackup } from "@/utils/format";
 import type { SheetPreviewSnapshot } from "../../shared/sheetPreview";
 import type {
   MatchApplyResult,
@@ -83,16 +83,137 @@ const statusPriority: Record<string, number> = {
   matched: 3,
 };
 
-const ValueGrid = ({ values }: { values: MatchRowDetail["sourceValues"] }) => (
-  <dl className="grid min-w-0 grid-cols-2 gap-x-3 gap-y-1 text-xs">
-    {values.slice(0, 10).map((cell, index) => (
-      <div key={`${cell.label}-${index}`} className="flex min-w-0 gap-1">
-        <dt className="shrink-0 text-gray-400">{cell.label}</dt>
-        <dd className="truncate text-gray-700" title={cell.value}>{cell.value || "—"}</dd>
-      </div>
-    ))}
-  </dl>
+interface ConflictDiffItem {
+  label: string;
+  targetValue: string;
+  sourceValue: string;
+}
+
+interface ConflictColumnRef {
+  targetColId: string;
+  label: string;
+}
+
+const extractConflictColumns = (reasons: string[]): ConflictColumnRef[] => reasons
+  .filter((reason) => reason.startsWith("TARGET_VALUE_CONFLICT:"))
+  .map((reason) => {
+    const parts = reason.split(":");
+    return {
+      targetColId: (parts[1] ?? "").trim(),
+      label: parts.slice(2).join(":").trim(),
+    };
+  })
+  .filter((item) => item.label || item.targetColId);
+
+const extractConflictDiffs = (
+  row: MatchRowDetail,
+  candidate?: MatchRowDetail["candidates"][number],
+  mappings?: MatchPreviewDetail["mappings"],
+): ConflictDiffItem[] => {
+  if (!candidate) return [];
+  const conflictRefs = extractConflictColumns(row.reasons);
+  const sourceByLabel = new Map(row.sourceValues.map((cell) => [cell.label, cell.value]));
+  const targetByLabel = new Map(candidate.values.map((cell) => [cell.label, cell.value]));
+  const mappingByTargetCol = new Map((mappings ?? []).map((mapping) => [mapping.targetColId, mapping]));
+  const items: ConflictDiffItem[] = [];
+  for (const ref of conflictRefs) {
+    const mapping = ref.targetColId ? mappingByTargetCol.get(ref.targetColId) : undefined;
+    const label = ref.label || mapping?.targetName || ref.targetColId;
+    const targetValue = (ref.targetColId ? candidate.valuesByColId?.[ref.targetColId] : undefined)
+      ?? targetByLabel.get(label)
+      ?? "";
+    const mappedSourceLabel = mapping?.sourceLabel;
+    const sourceIndexMatch = mapping?.sourceId?.match(/^src-(\d+)$/);
+    const indexedSourceValue = sourceIndexMatch ? row.sourceValues[Number(sourceIndexMatch[1])]?.value : undefined;
+    const sourceValue = (mappedSourceLabel ? sourceByLabel.get(mappedSourceLabel) : undefined)
+      ?? indexedSourceValue
+      ?? sourceByLabel.get(label)
+      ?? mapping?.value
+      ?? "";
+    if (sourceValue || targetValue) {
+      items.push({ label, targetValue, sourceValue });
+    }
+  }
+  if (items.length > 0) return items;
+  if (row.status !== "conflict") return [];
+  for (const cell of candidate.values) {
+    const sourceValue = sourceByLabel.get(cell.label);
+    if (sourceValue !== undefined && sourceValue.trim() !== "" && cell.value.trim() !== "" && sourceValue.trim() !== cell.value.trim()) {
+      items.push({ label: cell.label, targetValue: cell.value, sourceValue });
+    }
+  }
+  return items;
+};
+
+const extractDistinguishingLabels = (row: MatchRowDetail): Set<string> => {
+  const labels = new Set<string>();
+  if (row.candidates.length < 2) return labels;
+  const allLabels = new Set(row.candidates.flatMap((candidate) => candidate.values.map((cell) => cell.label)));
+  for (const label of allLabels) {
+    const distinctValues = new Set(
+      row.candidates.map((candidate) => (
+        candidate.values.find((cell) => cell.label === label)?.value.trim() ?? ""
+      )),
+    );
+    if (distinctValues.size > 1) labels.add(label);
+  }
+  return labels;
+};
+
+const summarizeStudentIdentity = (values: MatchRowDetail["sourceValues"]): string => (
+  values
+    .filter((cell) => cell.value.trim() !== "")
+    .slice(0, 3)
+    .map((cell) => `${cell.label} ${cell.value}`)
+    .join(" · ")
 );
+
+const ValueGrid = ({
+  values,
+  highlightLabels,
+}: {
+  values: MatchRowDetail["sourceValues"];
+  highlightLabels?: Set<string>;
+}) => {
+  const primaryItems = values.filter((cell, index) => (
+    index < 4 || Boolean(highlightLabels?.has(cell.label))
+  ));
+  const extraItems = values.filter((cell, index) => (
+    index >= 4 && !highlightLabels?.has(cell.label)
+  ));
+  const renderItems = (list: MatchRowDetail["sourceValues"]) => (
+    <dl className="grid min-w-0 grid-cols-2 gap-x-3 gap-y-1 text-xs">
+      {list.map((cell, index) => {
+        const highlighted = Boolean(highlightLabels?.has(cell.label));
+        return (
+          <div
+            key={`${cell.label}-${index}`}
+            className={`flex min-w-0 gap-1 rounded px-1 ${highlighted ? "bg-warning-muted font-medium text-warning" : ""}`}
+          >
+            <dt className={`shrink-0 ${highlighted ? "text-warning" : "text-gray-400"}`}>{cell.label}</dt>
+            <dd className={`truncate ${highlighted ? "text-warning" : "text-gray-700"}`} title={cell.value}>
+              {cell.value || "—"}
+            </dd>
+          </div>
+        );
+      })}
+    </dl>
+  );
+
+  return (
+    <div>
+      {renderItems(primaryItems)}
+      {extraItems.length > 0 && (
+        <details className="mt-1.5">
+          <summary className="cursor-pointer text-[11px] text-gray-400 hover:text-gray-600">
+            展开其余 {extraItems.length} 项字段
+          </summary>
+          <div className="mt-1">{renderItems(extraItems)}</div>
+        </details>
+      )}
+    </div>
+  );
+};
 
 export const MatchCorrectionPage = ({
   open = true,
@@ -355,6 +476,7 @@ export const MatchCorrectionPage = ({
   const pendingRows = rows.filter((row) => row.status !== "matched" && !resolutions[String(row.sourceRow)]);
   const doneCount = rows.filter((row) => row.status === "matched" || resolutions[String(row.sourceRow)]).length;
   const missingRows = rows.filter((row) => row.status === "missing" && !resolutions[String(row.sourceRow)]);
+  const conflictRows = rows.filter((row) => row.status === "conflict" && row.candidates.length > 0 && !resolutions[String(row.sourceRow)]);
   const hasApplied = appliedOnce || Object.values(resolutions).some((item) => Boolean(item.appliedAt));
 
   const visibleRows = useMemo(() => {
@@ -376,6 +498,19 @@ export const MatchCorrectionPage = ({
     try {
       for (const row of missingRows) {
         const ok = await resolve(row, "new");
+        if (!ok) break;
+      }
+    } finally {
+      setBatchBusy(false);
+    }
+  };
+
+  const handleBatchResolveConflicts = async (action: "confirm" | "keep_target") => {
+    setBatchBusy(true);
+    try {
+      for (const row of conflictRows) {
+        const targetRow = action === "confirm" ? row.candidates[0]?.targetRow : undefined;
+        const ok = await resolve(row, action, targetRow);
         if (!ok) break;
       }
     } finally {
@@ -408,20 +543,20 @@ export const MatchCorrectionPage = ({
     }
   };
 
-  const handleApply = async () => {
-    if (!taskId) return;
+  const handleApply = async (): Promise<boolean> => {
+    if (!taskId) return false;
     setApplying(true);
     setError(null);
     try {
       const result = (await window.electronAPI?.Student_ApplyResolutions?.({ taskId })) as MatchApplyResult | undefined;
       if (!result) {
         setError("写入失败：没有返回结果");
-        return;
+        return false;
       }
       setApplyResult(result);
       if (!result.ok) {
         setError(result.error ?? "写入失败");
-        return;
+        return false;
       }
       if (result.resolutions) setResolutions(result.resolutions);
       setAppliedOnce(true);
@@ -444,10 +579,19 @@ export const MatchCorrectionPage = ({
         }
       }
       onTaskChanged?.();
+      return true;
     } catch (applyError) {
       setError(applyError instanceof Error ? applyError.message : String(applyError));
+      return false;
     } finally {
       setApplying(false);
+    }
+  };
+
+  const handleApplyAndExport = async () => {
+    const applied = await handleApply();
+    if (applied) {
+      await handleExportWorkingCopy();
     }
   };
 
@@ -536,7 +680,11 @@ export const MatchCorrectionPage = ({
           <div className="min-w-0 flex-1">
             <h2 className="truncate text-base font-semibold text-gray-900">核对学生匹配</h2>
             <p className="truncate text-xs text-gray-500">
-              任务 {taskId ? taskId.slice(0, 8) : "未创建"} · 待处理 {pendingRows.length} 行 · 已处理 {doneCount} 行
+              {effectiveRequest?.input.targetPath
+                ? baseName(effectiveRequest.input.targetPath)
+                : taskId
+                  ? `任务 ${taskId.slice(0, 8)}`
+                  : "未创建"} · 待处理 {pendingRows.length} 行 · 已处理 {doneCount} 行
             </p>
           </div>
           {!pageMode && (
@@ -557,7 +705,28 @@ export const MatchCorrectionPage = ({
               {item.label}
             </Button>
           ))}
-          <div className="ml-auto flex items-center gap-2">
+          <div className="ml-auto flex flex-wrap items-center gap-2">
+            {conflictRows.length > 0 && (
+              <>
+                <Button
+                  size="xs"
+                  variant="outline"
+                  disabled={batchBusy}
+                  onClick={() => void handleBatchResolveConflicts("confirm")}
+                >
+                  {batchBusy ? <Loader2 className="h-3 w-3 animate-spin" /> : <Check className="h-3 w-3" />}
+                  冲突行全部用新名单覆盖
+                </Button>
+                <Button
+                  size="xs"
+                  variant="outline"
+                  disabled={batchBusy}
+                  onClick={() => void handleBatchResolveConflicts("keep_target")}
+                >
+                  冲突行全部保留原表
+                </Button>
+              </>
+            )}
             {missingRows.length > 0 && (
               <Button size="xs" variant="outline" disabled={batchBusy} onClick={() => void handleBatchNewMissing()}>
                 {batchBusy ? <Loader2 className="h-3 w-3 animate-spin" /> : <Check className="h-3 w-3" />}
@@ -617,17 +786,18 @@ export const MatchCorrectionPage = ({
         )}
 
         {preview?.warnings && preview.warnings.length > 0 && (
-          <div className="border-b border-warning/30 bg-warning-muted px-5 py-2 text-xs text-warning">
-            <div className="flex items-center gap-2 font-medium">
+          <details className="shrink-0 border-b border-warning/30 bg-warning-muted px-5 py-2 text-xs text-warning">
+            <summary className="flex cursor-pointer items-center gap-2 font-medium">
               <AlertTriangle className="h-3.5 w-3.5" />
-              {preview.warnings.length} 处源数据需要核对
-            </div>
-            <ul className="mt-1 list-inside list-disc space-y-0.5 pl-5">
+              <span>{preview.warnings.length} 处源数据需要核对</span>
+              <span className="ml-auto text-[11px] font-normal text-warning/80">点击展开</span>
+            </summary>
+            <ul className="mt-1 max-h-32 list-inside list-disc space-y-0.5 overflow-auto pl-5">
               {preview.warnings.map((warning) => (
                 <li key={warning}>{warning}</li>
               ))}
             </ul>
-          </div>
+          </details>
         )}
 
         {notice && (
@@ -672,10 +842,71 @@ export const MatchCorrectionPage = ({
             const resolution = resolutions[String(row.sourceRow)];
             const selectedTarget = selectedTargets[row.sourceRow] ?? row.candidates[0]?.targetRow;
             const saving = savingRow === row.sourceRow || batchBusy || overrideSaving;
+            const selectedCandidate = row.candidates.find((candidate) => candidate.targetRow === selectedTarget)
+              ?? row.candidates[0];
+            const conflictDiffs = extractConflictDiffs(row, selectedCandidate, preview?.mappings);
+            const distinguishingLabels = extractDistinguishingLabels(row);
+            const highlightLabels = new Set([
+              ...conflictDiffs.map((item) => item.label),
+              ...distinguishingLabels,
+            ]);
+            const compactConflict = row.status === "conflict" && conflictDiffs.length > 0;
+            const identitySummary = summarizeStudentIdentity(row.sourceValues);
+            const detailGrid = (
+              <div className="mt-3 grid gap-4 md:grid-cols-2">
+                <section className="rounded-lg border border-gray-100 bg-gray-50 p-3">
+                  <h3 className="mb-2 text-xs font-semibold text-gray-600">源学生</h3>
+                  <ValueGrid values={row.sourceValues} highlightLabels={highlightLabels} />
+                </section>
+
+                <section className="rounded-lg border border-gray-100 bg-gray-50 p-3">
+                  <h3 className="mb-2 text-xs font-semibold text-gray-600">
+                    目标候选 {row.candidates.length > 0 ? `(${row.candidates.length})` : ""}
+                  </h3>
+                  {row.candidates.length === 0 && (
+                    <p className="text-xs text-gray-400">目标表中没有匹配到学生</p>
+                  )}
+                  <div className="space-y-2">
+                    {row.candidates.map((candidate) => (
+                      <label
+                        key={candidate.targetRow}
+                        className={`flex cursor-pointer gap-2 rounded-lg border p-2 ${
+                          selectedTarget === candidate.targetRow
+                            ? "border-success/40 bg-success-muted/50"
+                            : "border-gray-200 bg-white"
+                        }`}
+                      >
+                        <input
+                          type="radio"
+                          className="mt-1"
+                          name={`match-${row.sourceRow}`}
+                          checked={selectedTarget === candidate.targetRow}
+                          onClick={() => setSelectedTargets((prev) => ({
+                            ...prev,
+                            [row.sourceRow]: candidate.targetRow,
+                          }))}
+                          onChange={() => setSelectedTargets((prev) => ({
+                            ...prev,
+                            [row.sourceRow]: candidate.targetRow,
+                          }))}
+                        />
+                        <div className="min-w-0 flex-1">
+                          <p className="mb-1 text-xs font-medium text-gray-500">目标第 {candidate.targetRow} 行</p>
+                          <ValueGrid values={candidate.values} highlightLabels={highlightLabels} />
+                        </div>
+                      </label>
+                    ))}
+                  </div>
+                </section>
+              </div>
+            );
             return (
-              <article key={row.sourceRow} className="mb-3 rounded-xl border bg-white p-4">
+              <article key={row.sourceRow} className={`mb-2.5 rounded-xl border bg-white ${compactConflict ? "p-3" : "p-4"}`}>
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="text-xs font-medium text-gray-500">源第 {row.sourceRow} 行</span>
+                  {compactConflict && identitySummary && (
+                    <span className="truncate text-xs font-medium text-gray-800">{identitySummary}</span>
+                  )}
                   <span className={`rounded px-2 py-0.5 text-xs ${STATUS_STYLES[row.status] ?? "bg-gray-100 text-gray-600"}`}>
                     {STATUS_LABELS[row.status] ?? row.status}
                   </span>
@@ -696,52 +927,34 @@ export const MatchCorrectionPage = ({
                   )}
                 </div>
 
-                <div className="mt-3 grid gap-4 md:grid-cols-2">
-                  <section className="rounded-lg border border-gray-100 bg-gray-50 p-3">
-                    <h3 className="mb-2 text-xs font-semibold text-gray-600">源学生</h3>
-                    <ValueGrid values={row.sourceValues} />
-                  </section>
-
-                  <section className="rounded-lg border border-gray-100 bg-gray-50 p-3">
-                    <h3 className="mb-2 text-xs font-semibold text-gray-600">
-                      目标候选 {row.candidates.length > 0 ? `(${row.candidates.length})` : ""}
-                    </h3>
-                    {row.candidates.length === 0 && (
-                      <p className="text-xs text-gray-400">目标表中没有匹配到学生</p>
-                    )}
-                    <div className="space-y-2">
-                      {row.candidates.map((candidate) => (
-                        <label
-                          key={candidate.targetRow}
-                          className={`flex cursor-pointer gap-2 rounded-lg border p-2 ${
-                            selectedTarget === candidate.targetRow
-                              ? "border-success/40 bg-success-muted/50"
-                              : "border-gray-200 bg-white"
-                          }`}
-                        >
-                          <input
-                            type="radio"
-                            className="mt-1"
-                            name={`match-${row.sourceRow}`}
-                            checked={selectedTarget === candidate.targetRow}
-                            onClick={() => setSelectedTargets((prev) => ({
-                              ...prev,
-                              [row.sourceRow]: candidate.targetRow,
-                            }))}
-                            onChange={() => setSelectedTargets((prev) => ({
-                              ...prev,
-                              [row.sourceRow]: candidate.targetRow,
-                            }))}
-                          />
-                          <div className="min-w-0 flex-1">
-                            <p className="mb-1 text-xs font-medium text-gray-500">目标第 {candidate.targetRow} 行</p>
-                            <ValueGrid values={candidate.values} />
-                          </div>
-                        </label>
+                {conflictDiffs.length > 0 && (
+                  <div className="mt-2 rounded-lg border border-warning/30 bg-warning-muted/60 px-3 py-2 text-xs">
+                    <div className="font-semibold text-warning">差异对照</div>
+                    <ul className="mt-1 space-y-1">
+                      {conflictDiffs.map((diff) => (
+                        <li key={diff.label} className="flex flex-wrap items-center gap-1.5 text-gray-700">
+                          <span className="font-medium text-gray-900">{diff.label}：</span>
+                          <span className="rounded bg-white px-1.5 py-0.5 text-gray-500 line-through">
+                            原表「{diff.targetValue || "空"}」
+                          </span>
+                          <span className="text-gray-400">→</span>
+                          <span className="rounded bg-white px-1.5 py-0.5 font-medium text-warning">
+                            新名单「{diff.sourceValue || "空"}」
+                          </span>
+                        </li>
                       ))}
-                    </div>
-                  </section>
-                </div>
+                    </ul>
+                  </div>
+                )}
+
+                {compactConflict ? (
+                  <details className="mt-2">
+                    <summary className="cursor-pointer text-xs text-gray-400 hover:text-gray-600">
+                      查看完整字段信息
+                    </summary>
+                    {detailGrid}
+                  </details>
+                ) : detailGrid}
 
                 <div className="mt-3 flex flex-wrap items-center gap-2">
                   {row.status === "ambiguous" && row.candidates.length > 0 && (
@@ -841,8 +1054,12 @@ export const MatchCorrectionPage = ({
           })}
         </div>
 
-        <footer className="flex flex-wrap items-center justify-between gap-2 border-t px-5 py-3 text-xs text-gray-500">
-          <span>处理结果只保存在本机任务工作区，不会自动覆盖任何学生数据。</span>
+        <footer className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t bg-white px-5 py-3 text-xs text-gray-500">
+          <span>
+            {pendingRows.length > 0
+              ? `还有 ${pendingRows.length} 位学生待核对，原表只读不受影响`
+              : "全部学生已核对完成，可直接保存为新表格"}
+          </span>
           <div className="flex flex-wrap items-center gap-2">
             <Button
               size="sm"
@@ -855,26 +1072,41 @@ export const MatchCorrectionPage = ({
             </Button>
             <Button
               size="sm"
+              disabled={applying || exporting || batchBusy || savingRow !== null || overrideSaving || pendingRows.length > 0 || rows.length === 0}
+              title={pendingRows.length > 0 ? "请先处理所有待确认行" : undefined}
+              onClick={() => void handleApplyAndExport()}
+            >
+              {(applying || exporting) ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
+              保存为新表格
+            </Button>
+            <span className="mx-0.5 hidden h-4 w-px bg-gray-200 sm:inline-block" />
+            <Button
+              size="xs"
+              variant="ghost"
+              className="text-gray-500"
               disabled={applying || batchBusy || savingRow !== null || overrideSaving || pendingRows.length > 0 || rows.length === 0}
               title={pendingRows.length > 0 ? "请先处理所有待确认行" : undefined}
               onClick={() => void handleApply()}
             >
-              {applying ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}
+              {applying ? <Loader2 className="h-3 w-3 animate-spin" /> : <Check className="h-3 w-3" />}
               应用处理结果
             </Button>
             <Button
-              size="sm"
-              variant="outline"
+              size="xs"
+              variant="ghost"
+              className="text-gray-500"
               disabled={!hasApplied || exporting || pendingRows.length > 0}
               title={!hasApplied ? "请先应用处理结果" : undefined}
               onClick={() => void handleExportWorkingCopy()}
             >
-              {exporting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
+              {exporting ? <Loader2 className="h-3 w-3 animate-spin" /> : <Download className="h-3 w-3" />}
               导出工作副本
             </Button>
-            <Button size="sm" variant="outline" onClick={onClose}>
-              {pageMode ? "返回工作台" : "关闭"}
-            </Button>
+            {!pageMode && (
+              <Button size="sm" variant="outline" onClick={onClose}>
+                关闭
+              </Button>
+            )}
           </div>
         </footer>
 

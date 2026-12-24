@@ -9,7 +9,7 @@ interface PageHeaderProps {
 }
 
 export const PageHeader = ({ title, description, meta, leading, actions }: PageHeaderProps) => (
-  <header className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-200 bg-white px-6 py-4">
+  <header className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-gray-200 bg-white px-6 py-4">
     <div className="flex min-w-0 items-center gap-3">
       {leading}
       <div className="min-w-0">

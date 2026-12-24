@@ -1,8 +1,10 @@
-import { contextBridge, ipcRenderer } from 'electron';
+import { contextBridge, ipcRenderer, webUtils } from 'electron';
 
 type IpcPayload = Record<string, unknown>;
 
 contextBridge.exposeInMainWorld('electronAPI', {
+  Get_File_Path: (file: File) => webUtils.getPathForFile(file),
+
   Excel_Original_Select: () =>
     ipcRenderer.invoke('excel:selectSource'),
 

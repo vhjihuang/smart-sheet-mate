@@ -105,32 +105,6 @@
   }
 }
 
-@layer utilities {
-  .collapsible-content {
-    overflow: hidden;
-    will-change: height, opacity;
-  }
-  .collapsible-content[data-state="open"] {
-    animation: collapsible-down 350ms cubic-bezier(0.4, 0, 0.2, 1) forwards;
-  }
-  .collapsible-content[data-state="closed"] {
-    animation: collapsible-up 300ms cubic-bezier(0.4, 0, 0.2, 1) forwards;
-  }
-
-  @keyframes collapsible-down {
-    from { height: 0; opacity: 0; }
-    to { height: var(--radix-collapsible-content-height); opacity: 1; }
-  }
-  @keyframes collapsible-up {
-    from { height: var(--radix-collapsible-content-height); opacity: 1; }
-    to { height: 0; opacity: 0; }
-  }
-}
-
-/*
- * 应用语义色 (indigo=主操作, blue=信息, emerald=成功, amber=警告, rose=危险)
- * 这些变量供组件通过 oklch() 函数引用，避免硬编码 Tailwind 颜色类
- */
 :root {
   /* 主操作色 — indigo */
   --app-action: 0.55 0.22 270;

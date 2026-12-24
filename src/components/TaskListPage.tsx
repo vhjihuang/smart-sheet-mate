@@ -203,10 +203,10 @@ export const TaskListPage = ({
             <table className="w-full border-collapse text-left text-xs">
               <thead className="bg-gray-50 text-gray-500">
                 <tr>
-                  <th className="px-4 py-2.5 font-medium">任务</th>
+                  <th className="rounded-tl-xl px-4 py-2.5 font-medium">任务</th>
                   <th className="px-4 py-2.5 font-medium">状态</th>
                   <th className="px-4 py-2.5 font-medium">更新时间</th>
-                  <th className="px-4 py-2.5 text-right font-medium">操作</th>
+                  <th className="rounded-tr-xl px-4 py-2.5 text-right font-medium">操作</th>
                 </tr>
               </thead>
               <tbody>
@@ -216,7 +216,7 @@ export const TaskListPage = ({
                   return (
                     <tr key={task.id} className="border-t border-gray-100 hover:bg-gray-50">
                       <td className="px-4 py-3">
-                        <div className="max-w-[420px]">
+                        <div className="max-w-[260px] xl:max-w-[420px]">
                           <div className="truncate font-medium text-gray-800" title={task.sourcePath}>
                             {baseName(task.sourcePath)}
                           </div>
