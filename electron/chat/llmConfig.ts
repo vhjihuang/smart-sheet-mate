@@ -13,6 +13,7 @@ export interface LlmProviderPreset {
 export const LLM_PROVIDER_PRESETS: LlmProviderPreset[] = [
   { id: 'deepseek', label: 'DeepSeek', baseURL: 'https://api.deepseek.com/v1', model: 'deepseek-chat' },
   { id: 'openai', label: 'OpenAI', baseURL: 'https://api.openai.com/v1', model: 'gpt-4o-mini' },
+  { id: 'ollama', label: 'Ollama（本地离线）', baseURL: 'http://127.0.0.1:11434/v1', model: 'qwen2.5:7b' },
   { id: 'custom', label: '自定义（OpenAI 兼容）', baseURL: '', model: '' },
 ];
 
@@ -95,7 +96,7 @@ export const describeLlmConfig = () => {
     providerId: config.providerId,
     baseURL: config.baseURL,
     model: config.model,
-    hasApiKey: config.apiKey.length > 0,
+    hasApiKey: config.providerId === 'ollama' || config.apiKey.length > 0,
     presets: LLM_PROVIDER_PRESETS,
     configPath: getConfigPath(),
   };
@@ -105,13 +106,14 @@ export const createLlmModel = (config: LlmConfig) => {
   if (!config.baseURL) {
     throw new Error('[llm] 未配置模型地址，请打开右上角「模型设置」选择供应商或填写自定义地址');
   }
-  if (!config.apiKey) {
+  const requiresApiKey = config.providerId !== 'ollama';
+  if (requiresApiKey && !config.apiKey) {
     throw new Error('[llm] 未配置 API Key，请打开右上角「模型设置」填写，或设置环境变量 SMART_SHEET_LLM_API_KEY');
   }
   const provider = createOpenAICompatible({
     name: config.providerId,
     baseURL: config.baseURL,
-    apiKey: config.apiKey,
+    apiKey: config.apiKey || 'ollama',
   });
   return provider(config.model);
 };
