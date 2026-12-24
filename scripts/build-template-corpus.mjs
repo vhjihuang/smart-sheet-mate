@@ -452,9 +452,15 @@ function verifyNoSensitiveValueLeak(sourceBytes, outputBytes, workbook, config) 
   }
 }
 
+const rawTemplateDir = process.env.RAW_TEMPLATE_DIR
+  ? path.resolve(process.env.RAW_TEMPLATE_DIR)
+  : process.cwd();
+
 for (const config of corpusCases) {
-  const sourcePath = path.resolve(config.sourceName);
-  if (!fs.existsSync(sourcePath)) throw new Error(`Source template not found: ${sourcePath}`);
+  const sourcePath = path.join(rawTemplateDir, config.sourceName);
+  if (!fs.existsSync(sourcePath)) {
+    throw new Error(`Source template not found: ${sourcePath} (set RAW_TEMPLATE_DIR to override)`);
+  }
   fs.mkdirSync(config.outputDir, { recursive: true });
   const sourceBytes = fs.readFileSync(sourcePath);
   buildFixture(
