@@ -904,6 +904,59 @@ export function ChatPanel({
   };
 
   const taskStatusLabel = taskStatusMeta(taskStatus);
+  const isCompactHeader = Boolean(headerLeading);
+  const headerMeta = (
+    <>
+      {config && (
+        <span
+          className="max-w-[140px] truncate rounded bg-gray-100 px-2 py-0.5 text-xs text-gray-500"
+          title={config.model || "未选择模型"}
+        >
+          {config.model || "未选择模型"}
+        </span>
+      )}
+      {taskStatus && (
+        <span className={`whitespace-nowrap rounded px-2 py-0.5 text-xs ${taskStatusLabel.className}`}>
+          {taskStatusLabel.label}
+        </span>
+      )}
+    </>
+  );
+  const headerActions = (
+    <>
+      {currentTaskId && (
+        <Button
+          variant="outline"
+          size={isCompactHeader ? "xs" : "sm"}
+          className={isCompactHeader ? "gap-1" : "h-8 gap-1"}
+          onClick={() => void handlePreviewResult()}
+          aria-label="预览填入结果"
+        >
+          <Eye className={isCompactHeader ? "h-3.5 w-3.5" : "h-4 w-4"} />
+          预览结果
+        </Button>
+      )}
+      <Button
+        variant="ghost"
+        size={isCompactHeader ? "icon-sm" : "sm"}
+        onClick={() => {
+          setShowSettings((previous) => !previous);
+          if (!config) void loadConfig();
+        }}
+        aria-label="模型设置"
+      >
+        <Settings className="h-4 w-4" />
+      </Button>
+      <Button
+        variant="ghost"
+        size={isCompactHeader ? "icon-sm" : "sm"}
+        onClick={() => setResetOpen(true)}
+        aria-label="清空对话"
+      >
+        <XCircle className="h-4 w-4" />
+      </Button>
+    </>
+  );
 
   return (
     <div className="flex h-full w-full flex-col bg-gray-50">
@@ -911,45 +964,8 @@ export function ChatPanel({
         <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-gray-200 bg-white px-6 py-2.5">
           {headerLeading}
           <div className="flex shrink-0 items-center gap-1.5">
-            {config && (
-              <span
-                className="max-w-[140px] truncate rounded bg-gray-100 px-2 py-0.5 text-xs text-gray-500"
-                title={config.model || "未选择模型"}
-              >
-                {config.model || "未选择模型"}
-              </span>
-            )}
-            {taskStatus && (
-              <span className={`whitespace-nowrap rounded px-2 py-0.5 text-xs ${taskStatusLabel.className}`}>
-                {taskStatusLabel.label}
-              </span>
-            )}
-            {currentTaskId && (
-              <Button
-                variant="outline"
-                size="xs"
-                className="gap-1"
-                onClick={() => void handlePreviewResult()}
-                aria-label="预览填入结果"
-              >
-                <Eye className="h-3.5 w-3.5" />
-                预览结果
-              </Button>
-            )}
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              onClick={() => {
-                setShowSettings((v) => !v);
-                if (!config) void loadConfig();
-              }}
-              aria-label="模型设置"
-            >
-              <Settings className="h-4 w-4" />
-            </Button>
-            <Button variant="ghost" size="icon-sm" onClick={() => setResetOpen(true)} aria-label="清空对话">
-              <XCircle className="h-4 w-4" />
-            </Button>
+            {headerMeta}
+            {headerActions}
           </div>
         </header>
       ) : (
@@ -961,50 +977,8 @@ export function ChatPanel({
           )}
           title="智能表格助手"
           description="描述需求，AI 生成填入计划，你确认后导出"
-          meta={(
-            <>
-              {config && (
-                <span className="rounded bg-gray-100 px-2 py-0.5 text-xs text-gray-500">
-                  {config.model || "未选择模型"}
-                </span>
-              )}
-              {taskStatus && (
-                <span className={`rounded px-2 py-0.5 text-xs ${taskStatusLabel.className}`}>
-                  {taskStatusLabel.label}
-                </span>
-              )}
-            </>
-          )}
-          actions={(
-            <>
-              {currentTaskId && (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="h-8 gap-1"
-                  onClick={() => void handlePreviewResult()}
-                  aria-label="预览填入结果"
-                >
-                  <Eye className="h-4 w-4" />
-                  预览结果
-                </Button>
-              )}
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => {
-                  setShowSettings((v) => !v);
-                  if (!config) void loadConfig();
-                }}
-                aria-label="模型设置"
-              >
-                <Settings className="h-4 w-4" />
-              </Button>
-              <Button variant="ghost" size="sm" onClick={() => setResetOpen(true)} aria-label="清空对话">
-                <XCircle className="h-4 w-4" />
-              </Button>
-            </>
-          )}
+          meta={headerMeta}
+          actions={headerActions}
         />
       )}
 

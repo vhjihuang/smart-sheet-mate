@@ -275,24 +275,32 @@ export const ExportPage = ({ taskId, onBack, onOpenMatch, onTaskChanged }: Expor
           <section className="space-y-4">
             <div className="rounded-xl border border-gray-200 bg-white p-4">
               <h2 className="text-sm font-semibold text-gray-900">文件</h2>
-              <dl className="mt-3 space-y-2 text-xs">
-                <div className="flex gap-3">
-                  <dt className="w-24 shrink-0 text-gray-400">源文件</dt>
-                  <dd className="min-w-0 break-all text-gray-700">{workspace?.sourcePath ?? task?.sourcePath ?? "未选择"}</dd>
-                </div>
-                <div className="flex gap-3">
-                  <dt className="w-24 shrink-0 text-gray-400">目标原表</dt>
-                  <dd className="min-w-0 break-all text-gray-700">{workspace?.targetOriginalPath ?? task?.targetPath ?? "未选择"}</dd>
-                </div>
-                <div className="flex gap-3">
-                  <dt className="w-24 shrink-0 text-gray-400">工作副本</dt>
-                  <dd className="min-w-0 break-all text-gray-700">{workspace?.workingCopyPath ?? "未生成"}</dd>
-                </div>
-                <div className="flex gap-3">
-                  <dt className="w-24 shrink-0 text-gray-400">最近导出</dt>
-                  <dd className="min-w-0 break-all text-gray-700">{task?.outputPath ?? "未导出"}</dd>
-                </div>
-              </dl>
+              <p className="mt-2 truncate text-xs text-gray-700" title={task?.outputPath ?? undefined}>
+                导出文件：{baseName(task?.outputPath ?? null, "未生成")}
+              </p>
+              <details className="mt-3 border-t border-gray-100 pt-3">
+                <summary className="cursor-pointer text-xs text-gray-500 hover:text-gray-700">
+                  查看文件完整路径
+                </summary>
+                <dl className="mt-2.5 space-y-2 text-xs">
+                  <div className="flex gap-3">
+                    <dt className="w-24 shrink-0 text-gray-400">源文件</dt>
+                    <dd className="min-w-0 break-all text-gray-700">{workspace?.sourcePath ?? task?.sourcePath ?? "未选择"}</dd>
+                  </div>
+                  <div className="flex gap-3">
+                    <dt className="w-24 shrink-0 text-gray-400">目标原表</dt>
+                    <dd className="min-w-0 break-all text-gray-700">{workspace?.targetOriginalPath ?? task?.targetPath ?? "未选择"}</dd>
+                  </div>
+                  <div className="flex gap-3">
+                    <dt className="w-24 shrink-0 text-gray-400">工作副本</dt>
+                    <dd className="min-w-0 break-all text-gray-700">{workspace?.workingCopyPath ?? "未生成"}</dd>
+                  </div>
+                  <div className="flex gap-3">
+                    <dt className="w-24 shrink-0 text-gray-400">最近导出</dt>
+                    <dd className="min-w-0 break-all text-gray-700">{task?.outputPath ?? "未导出"}</dd>
+                  </div>
+                </dl>
+              </details>
             </div>
 
             <div className="rounded-xl border border-gray-200 bg-white p-4">
@@ -351,23 +359,31 @@ export const ExportPage = ({ taskId, onBack, onOpenMatch, onTaskChanged }: Expor
             )}
           </section>
 
-          <section className="rounded-xl border border-gray-200 bg-white p-4">
-            <h2 className="text-sm font-semibold text-gray-900">最近操作</h2>
-            <ul className="mt-3 space-y-2 text-xs">
-              {audit.slice(0, 12).map((entry) => (
-                <li key={entry.id} className="flex items-start gap-2">
-                  <span className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-gray-300" />
-                  <div className="min-w-0">
-                    <div className="text-gray-700">{auditActionLabel(entry.action)}</div>
-                    <div className="text-xs text-gray-400">{formatTime(entry.createdAt)} · {actorLabel(entry.actor)}</div>
-                  </div>
-                </li>
-              ))}
-              {audit.length === 0 && <li className="text-gray-500">还没有操作记录</li>}
-            </ul>
-            <div className="mt-4 truncate border-t pt-3 text-xs text-gray-400" title={task?.outputPath ?? undefined}>
-              导出文件：{baseName(task?.outputPath ?? null, "未生成")}
-            </div>
+          <section className="self-start rounded-xl border border-gray-200 bg-white p-4">
+            <details>
+              <summary className="flex cursor-pointer list-none items-center justify-between text-sm font-semibold text-gray-900">
+                <span>最近操作</span>
+                <span className="text-xs font-normal text-gray-500">
+                  {audit.length > 12
+                    ? `最近 12 / 共 ${audit.length} 条`
+                    : audit.length > 0
+                      ? `共 ${audit.length} 条`
+                      : "暂无记录"}
+                </span>
+              </summary>
+              <ul className="mt-3 space-y-2 border-t border-gray-100 pt-3 text-xs">
+                {audit.slice(0, 12).map((entry) => (
+                  <li key={entry.id} className="flex items-start gap-2">
+                    <span className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-gray-300" />
+                    <div className="min-w-0">
+                      <div className="text-gray-700">{auditActionLabel(entry.action)}</div>
+                      <div className="text-xs text-gray-400">{formatTime(entry.createdAt)} · {actorLabel(entry.actor)}</div>
+                    </div>
+                  </li>
+                ))}
+                {audit.length === 0 && <li className="text-gray-500">还没有操作记录</li>}
+              </ul>
+            </details>
           </section>
         </div>
       </div>
