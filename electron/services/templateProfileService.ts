@@ -26,7 +26,7 @@ const sha256 = (text: string): string => createHash("sha256").update(text).diges
 
 const normalizeCell = (value: unknown): string => (value == null ? "" : String(value)).trim();
 
-const fillMergedCells = (worksheet: XLSX.WorkSheet): void => {
+export const fillMergedCells = (worksheet: XLSX.WorkSheet): void => {
   const merges = worksheet["!merges"] ?? [];
   for (const merge of merges) {
     const origin = worksheet[XLSX.utils.encode_cell(merge.s)];
@@ -35,7 +35,10 @@ const fillMergedCells = (worksheet: XLSX.WorkSheet): void => {
     for (let row = merge.s.r; row <= merge.e.r; row += 1) {
       for (let col = merge.s.c; col <= merge.e.c; col += 1) {
         if (row === merge.s.r && col === merge.s.c) continue;
-        worksheet[XLSX.utils.encode_cell({ r: row, c: col })] = { v: value, t: type };
+        const copiedCell: XLSX.CellObject = { v: value, t: type };
+        if (origin?.w !== undefined) copiedCell.w = origin.w;
+        if (origin?.z !== undefined) copiedCell.z = origin.z;
+        worksheet[XLSX.utils.encode_cell({ r: row, c: col })] = copiedCell;
       }
     }
   }

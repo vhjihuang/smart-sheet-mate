@@ -29,16 +29,7 @@ const withForceText = (write: MinimalCellWrite): MinimalCellWrite => ({
   forceText: write.forceText || /^\d{11,}$/.test(String(write.value ?? "").trim()),
 });
 
-const columnName = (column: number): string => {
-  let name = "";
-  let current = column;
-  while (current > 0) {
-    const remainder = (current - 1) % 26;
-    name = String.fromCharCode(65 + remainder) + name;
-    current = Math.floor((current - 1) / 26);
-  }
-  return name;
-};
+const columnName = (column: number): string => XLSX.utils.encode_col(column - 1);
 
 const alreadyApplied = (resolution: MatchResolution | undefined): boolean => Boolean(
   resolution?.appliedAt && resolution.updatedAt <= resolution.appliedAt,

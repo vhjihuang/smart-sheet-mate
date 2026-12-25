@@ -14,7 +14,7 @@ import {
   resolveProfileColumnsForSource,
 } from "../../shared/templateProfile";
 import type { ExportMapping, ExportRequest } from "../../shared/exportPlan";
-import type { TemplateProfileService } from "../services/templateProfileService";
+import { fillMergedCells, type TemplateProfileService } from "../services/templateProfileService";
 import type { MatchInputBase, MatchKeyPlan } from "../../shared/studentMatch";
 import { countSourceDataRows, detectSourceStructure } from "../../shared/sourceRowSelection";
 
@@ -91,21 +91,6 @@ const loadWorkbookForPreview = (buffer: Buffer): XLSX.WorkBook => XLSX.read(buff
   cellDates: true,
   cellNF: true,
 });
-
-const fillMergedCells = (worksheet: XLSX.WorkSheet): void => {
-  const merges = worksheet["!merges"] ?? [];
-  for (const merge of merges) {
-    const origin = worksheet[XLSX.utils.encode_cell(merge.s)];
-    const value = origin?.v ?? "";
-    const type = origin?.t ?? "s";
-    for (let row = merge.s.r; row <= merge.e.r; row += 1) {
-      for (let col = merge.s.c; col <= merge.e.c; col += 1) {
-        if (row === merge.s.r && col === merge.s.c) continue;
-        worksheet[XLSX.utils.encode_cell({ r: row, c: col })] = { v: value, t: type };
-      }
-    }
-  }
-};
 
 const sheetRows = (worksheet: XLSX.WorkSheet): unknown[][] => XLSX.utils.sheet_to_json(worksheet, {
   header: 1,

@@ -74,16 +74,7 @@ const getMappedColumnIndexes = (rules: ExportTransformRule[]): number[] => {
   return [...indexes].sort((left, right) => left - right);
 };
 
-const getColumnName = (columnIndex: number): string => {
-  let value = columnIndex;
-  let name = "";
-  while (value > 0) {
-    value -= 1;
-    name = String.fromCharCode(65 + (value % 26)) + name;
-    value = Math.floor(value / 26);
-  }
-  return name;
-};
+const getColumnName = (columnIndex: number): string => XLSX.utils.encode_col(columnIndex - 1);
 
 const calculateSafeCapacity = (
   writeStartRow: number,
