@@ -376,4 +376,12 @@ describe("OOXML 原文件最小修改导出", () => {
     const sheetXml = await readEntry(leadingZeroOut, "xl/worksheets/sheet1.xml");
     expect(sheetXml).toContain('t="inlineStr"><is><t>00123</t></is></c>');
   });
+
+  it("损坏或非 ZIP 的 xlsx 模板返回明确中文错误", async () => {
+    const brokenPath = path.join(tempRoot, "broken.xlsx");
+    await fs.writeFile(brokenPath, "not a valid xlsx file", "utf8");
+    await expect(inspectMinimalXlsxTemplate(brokenPath, 0)).rejects.toThrow(
+      "模板文件已损坏或不是有效的 .xlsx 文件，请检查文件后重试",
+    );
+  });
 });

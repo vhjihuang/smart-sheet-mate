@@ -1153,12 +1153,20 @@ const verifyPreservation = async (
   await assertSharedStringsScrubbed(originalZip, outputZip, scrubbedSharedStringIndexes);
 };
 
+const loadXlsxZip = async (buffer: Buffer): Promise<JSZip> => {
+  try {
+    return await JSZip.loadAsync(buffer);
+  } catch {
+    throw new Error("模板文件已损坏或不是有效的 .xlsx 文件，请检查文件后重试");
+  }
+};
+
 export async function inspectMinimalXlsxTemplate(
   templatePath: string,
   sheetIndex: number,
   templateBuffer?: Buffer,
 ): Promise<MinimalTemplateInspection> {
-  const zip = await JSZip.loadAsync(templateBuffer ?? await fs.promises.readFile(templatePath));
+  const zip = await loadXlsxZip(templateBuffer ?? await fs.promises.readFile(templatePath));
   const references = await getWorksheetReferences(zip);
   const target = references[sheetIndex];
   if (!target) throw new Error(`模板工作表 ${sheetIndex + 1} 不存在`);
@@ -1200,7 +1208,7 @@ export async function inspectMinimalXlsxWriteTypes(
 ): Promise<MinimalWriteTypeDecision[]> {
   if (path.extname(templatePath).toLowerCase() !== ".xlsx") return [];
 
-  const zip = await JSZip.loadAsync(templateBuffer ?? await fs.promises.readFile(templatePath));
+  const zip = await loadXlsxZip(templateBuffer ?? await fs.promises.readFile(templatePath));
   const references = await getWorksheetReferences(zip);
   const target = references[sheetIndex];
   if (!target) throw new Error(`模板工作表 ${sheetIndex + 1} 不存在`);
@@ -1229,8 +1237,8 @@ export async function exportMinimalXlsx(
   if (writes.length === 0) throw new Error("没有可写入的数据");
 
   const originalBuffer = templateBuffer ?? await fs.promises.readFile(templatePath);
-  const originalZip = await JSZip.loadAsync(originalBuffer);
-  const outputZip = await JSZip.loadAsync(originalBuffer);
+  const originalZip = await loadXlsxZip(originalBuffer);
+  const outputZip = await loadXlsxZip(originalBuffer);
   const references = await getWorksheetReferences(outputZip);
   const target = references[sheetIndex];
   if (!target) throw new Error(`模板工作表 ${sheetIndex + 1} 不存在`);
